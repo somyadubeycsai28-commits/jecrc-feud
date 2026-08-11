@@ -1,0 +1,8 @@
+Name One, CSE-A
+Name Two, CSE-B
+Name Three, ECE-A
+Name Four, ME-1
+Name Five, Hostel Block 3
+Name Six
+Name Seven, IT-B
+Name Eight, Civil-A
