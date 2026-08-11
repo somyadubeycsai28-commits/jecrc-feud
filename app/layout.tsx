@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'JECRC Feud',
-  description: "Family Feud style survey game for the JECRC fresher's party.",
+  description: 'Family Feud style survey game.',
 };
 
 export const viewport: Viewport = {

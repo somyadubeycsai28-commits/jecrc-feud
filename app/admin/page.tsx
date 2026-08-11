@@ -302,11 +302,11 @@ function ReportBlock({ data }: { data: Report | null }) {
 /* ------------------------------------------------------------------ */
 
 const BULK_SAMPLE = `ROUND 1
-Q: Name something every fresher does on day one
-Takes selfies | 32
-Gets lost on campus | 24
+Q: Your first question here
+First answer | 32
+Second answer | 24
 ---
-Q: Next question here
+Q: Your second question here
 First answer | 40
 Second answer | 18`;
 
@@ -931,7 +931,7 @@ export default function AdminPage() {
                     style={{ minHeight: 76 }}
                     value={draftText}
                     onChange={(e) => setDraftText(e.target.value)}
-                    placeholder="Name something every fresher does on day one"
+                    placeholder="Type your survey question here"
                   />
                 </label>
 
@@ -1395,7 +1395,7 @@ export default function AdminPage() {
                       d.settings.eventSubtitle = v;
                     });
                   }}
-                  placeholder={'Fresher’s Party'}
+                  placeholder="Optional — shown under the title"
                 />
               </label>
 

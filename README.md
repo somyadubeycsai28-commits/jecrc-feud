@@ -1,12 +1,14 @@
 # JECRC FEUD
 
-A Family Feud style survey game built for a college fresher's party.
+A Family Feud style survey game built for a college event.
 
 - **8 hidden answers** per question, flipped one at a time on the projector
-- **No teams.** The anchor spins and the app picks one random person from the audience
+- **Two modes**, chosen on the control panel:
+  - **Audience** — the anchor spins and the app picks one random person from the whole hall; everyone keeps their own score
+  - **Solo** — one team (Team A) whose members you type in; one score for the team
 - **One guess per person**, then spin again
-- The board **runs until all 8 answers are found**; wrong guesses show a red **X** and a buzzer, but never end the question
-- **Individual leaderboard** plus the running board total
+- A round ends **two ways** — all 8 answers found, or **three strikes**. Either way the projector shows *Thank you for playing*, and the control panel offers a one-click **Next round**
+- **Leaderboard** plus the running board total
 - **The tech team owns all the content** — nothing is pre-written
 
 ---
@@ -49,12 +51,18 @@ Open <http://localhost:3000>.
 2. That person shouts one guess.
 3. **Right?** Click the matching answer in Control. It flips on the board, dings, and the points go to that person's score.
 4. **Wrong?** Hit **X STRIKE**. Buzzer plays, a red X appears.
-5. Hit **SPIN** again for the next person. Repeat until all 8 answers are up.
-6. Hit **Next question**. Strikes and the board reset automatically.
-7. After the last question of a round, set the phase to **Round break**, then **Next round**.
-8. At the end, **Show leaderboard**, then **Crown winner** for confetti and a fanfare.
+5. Hit **SPIN** again for the next person. Repeat.
+6. The round ends by itself, either way:
+   - **All 8 answers found** — applause, the full board stays up for ~3 seconds, then *Thank you for playing*
+   - **Three strikes** — buzzer, then *Thank you for playing*
+7. On the control panel, hit the big **NEXT ROUND** button. Strikes, the board and the played-list all reset automatically.
+8. After the last round, **Show leaderboard**, then **Crown winner** for confetti and a fanfare.
 
-### Keyboard shortcuts (Control panel)
+> Ended the round by mistake? **Back to the question** puts you straight back where you were and clears the strikes. Nothing is lost.
+
+### Keyboard shortcuts
+
+These work in **both** the Control and Board windows — whichever one you last clicked into.
 
 | Key | Action |
 |---|---|
@@ -65,8 +73,11 @@ Open <http://localhost:3000>.
 | `←` `→` | Previous / next question |
 | `R` | Reveal all answers |
 | `L` | Jump to the leaderboard |
+| `F` | Fullscreen (Board window only) |
 
 Shortcuts are ignored while you are typing in a text box.
+
+> A key only reaches the window that has **focus**. If a shortcut seems dead, click once on the window you want to drive first.
 
 ---
 

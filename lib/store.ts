@@ -48,6 +48,9 @@ function normalise(raw: unknown): GameState {
     audience: Array.isArray(s.audience) ? s.audience : [],
     creditedBy:
       s.creditedBy && typeof s.creditedBy === 'object' ? s.creditedBy : {},
+    mode: s.mode === 'solo' ? 'solo' : 'audience',
+    teams: Array.isArray(s.teams) ? s.teams : [],
+    autoAward: typeof s.autoAward === 'boolean' ? s.autoAward : true,
     rev: typeof s.rev === 'number' ? s.rev : 0,
   };
 }

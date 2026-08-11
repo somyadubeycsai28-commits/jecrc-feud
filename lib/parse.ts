@@ -65,9 +65,9 @@ const DIVIDER = /^\s*(?:-{3,}|={3,}|\*{3,}|#{3,})\s*$/;
  * Bulk paste format:
  *
  *   ROUND 1
- *   Q: Name something every fresher does on day one
- *   Takes selfies | 32
- *   Gets lost | 24
+ *   Q: Your question here
+ *   First answer | 32
+ *   Second answer | 24
  *   ---
  *   Q: ...
  *
@@ -349,7 +349,7 @@ export function parseQuestionsCsv(text: string): ParseResult {
         continue;
       }
 
-      const key = `${round} ${qText}`;
+      const key = `${round}\u0000${qText}`;
       if (!currentGroup || key !== currentKey) {
         if (seenKeys.has(key)) {
           warnings.push(

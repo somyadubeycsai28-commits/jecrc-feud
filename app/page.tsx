@@ -10,7 +10,6 @@ export default function Home() {
       <div className="center-inner">
         <p className="kicker">Family Feud · College Edition</p>
         <h1 className="mega-title">JECRC FEUD</h1>
-        <p className="mega-sub">Fresher&rsquo;s Party</p>
 
         <div className="home-grid" style={{ marginTop: '2vh' }}>
           <Link href="/admin" className="home-card">

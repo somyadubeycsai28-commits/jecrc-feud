@@ -10,28 +10,34 @@
  *  - No ambiguity. The panel always states who the points are about to go to,
  *    which question is live, and what the audience is currently seeing.
  *
- * Scoring credit is tracked locally (answerId -> playerId) so that un-revealing
- * an answer can hand the points back to the exact person who earned them. That
- * mapping deliberately lives in this window only: it is show-time undo, not
- * game state worth syncing.
+ * Every action lives in lib/actions.ts and is shared with the projector window,
+ * because a key press only ever reaches the window that has focus — the operator
+ * must be able to drive the game from either screen, and two copies of the
+ * scoring logic would drift apart.
  */
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { useGame } from '@/lib/store';
+import { handleGameKey, loadQuestion, useGameActions } from '@/lib/actions';
 import { playSound, setVolume, unlockAudio } from '@/lib/sound';
 import {
   ANSWERS_PER_QUESTION,
+  DEFAULT_MAX_TEAM_MEMBERS,
   MAX_STRIKES,
   activeRounds,
+  addScore,
   boardTotal,
   clearQuestionBoard,
+  creditTargetId,
   currentQuestion,
+  makeTeam,
+  soloTeam,
   isBoardComplete,
   leaderboard,
   playerById,
   questionsInRound,
   type Answer,
+  type GameMode,
   type GameState,
   type Phase,
 } from '@/lib/types';
@@ -40,40 +46,52 @@ const PHASES: { id: Phase; label: string }[] = [
   { id: 'title', label: 'Title' },
   { id: 'question', label: 'Question' },
   { id: 'roundbreak', label: 'Round break' },
+  { id: 'thanks', label: 'Thank you' },
   { id: 'leaderboard', label: 'Leaderboard' },
   { id: 'winner', label: 'Winner' },
 ];
 
 const STRIKE_SLOTS = Array.from({ length: MAX_STRIKES }, (_, i) => `strike-${i}`);
 
-const SPIN_MS = 2200;
-
-/**
- * Make a question live and wipe everything that belonged to the previous one,
- * so a re-run of the same deck always starts from a clean board.
- */
-function loadQuestion(draft: GameState, questionId: string): void {
-  const q = draft.questions.find((x) => x.id === questionId);
-  // Clear the board we are LEAVING and the one we are arriving at, refunding
-  // any points that were credited. Blindly un-revealing left the points on the
-  // scoreboard while the tile went dark, so the same answer could be paid twice.
-  if (draft.currentQuestionId) clearQuestionBoard(draft, draft.currentQuestionId);
-  clearQuestionBoard(draft, questionId);
-  draft.currentQuestionId = questionId;
-  draft.strikes = 0;
-  draft.spotlight = { playerId: null, spinning: false, n: draft.spotlight.n + 1 };
-  if (q) draft.currentRound = q.round;
-}
-
 export default function ControlPage() {
-  const { state, update, fire } = useGame();
+  // Every game action comes from the shared module, so the control panel and
+  // the projector window can never drift apart in how they score or navigate.
+  const actions = useGameActions();
+  const {
+    state,
+    update,
+    fire,
+    q,
+    isSolo,
+    team,
+    spinPoolSize,
+    playedCount,
+    pickedRef,
+    revealSlot,
+    hideSlot,
+    toggleSlot,
+    revealAll,
+    hideAll,
+    addStrike,
+    undoStrike,
+    clearStrikes,
+    spin,
+    cancelSpin,
+    overrideSpotlight,
+    resetPicked,
+    forgetPicked,
+    setPhase,
+    goToQuestion,
+    stepQuestion,
+    stepRound,
+    startRound,
+  } = actions;
 
-  /** People already put on the spot this session; we prefer everyone else. */
-  const pickedRef = useRef<Set<string>>(new Set());
-  const [, bumpPicked] = useState(0);
-  const spinTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Raw text of a score box while it is being typed, so backspace works. */
   const [scoreDraft, setScoreDraft] = useState<Record<string, string>>({});
+  /** Name being typed into the solo team member box. */
+  const [memberDraft, setMemberDraft] = useState('');
+  const [teamScoreDraft, setTeamScoreDraft] = useState<string | null>(null);
 
   /* ---------------------------------------------------------------- */
   /* Audio                                                             */
@@ -110,187 +128,13 @@ export default function ControlPage() {
     }
   }, [state, monitorCues]);
 
-  useEffect(
-    () => () => {
-      if (spinTimerRef.current) clearTimeout(spinTimerRef.current);
-    },
-    []
-  );
-
   /* ---------------------------------------------------------------- */
   /* Actions                                                           */
   /* ---------------------------------------------------------------- */
 
-  const q = state ? currentQuestion(state) : null;
   const spotlitId =
     state && !state.spotlight.spinning ? state.spotlight.playerId : null;
-
-  function setPhase(p: Phase): void {
-    update((d) => {
-      d.phase = p;
-    });
-  }
-
-  function revealSlot(index: number): void {
-    if (!state || !q) return;
-    const a = q.answers[index];
-    if (!a || !a.text.trim() || a.revealed) return;
-
-    const creditTo = spotlitId;
-    // Revealing with nobody on the spot pays nobody, and the only way to undo it
-    // is flipping the tile back down in front of the hall. Ask first.
-    if (!creditTo && state.audience.length > 0) {
-      const ok = window.confirm(
-        `Nobody is on the spot, so these ${a.points} points will go to nobody.\n\nReveal anyway?`
-      );
-      if (!ok) return;
-    }
-    const next = update((d) => {
-      const dq = d.questions.find((x) => x.id === q.id);
-      if (!dq) return;
-      const da = dq.answers[index];
-      if (!da || da.revealed) return;
-      da.revealed = true;
-      if (creditTo) {
-        const p = d.audience.find((x) => x.id === creditTo);
-        if (p) {
-          p.score += da.points;
-          // Ledger and reveal are written in the SAME update, so they can never
-          // diverge across a reload, a remount, or the other window.
-          d.creditedBy[da.id] = creditTo;
-        }
-      }
-    });
-
-    fire('ding');
-    if (isBoardComplete(currentQuestion(next))) fire('complete');
-  }
-
-  function hideSlot(a: Answer): void {
-    if (!state || !q) return;
-    update((d) => {
-      const dq = d.questions.find((x) => x.id === q.id);
-      if (!dq) return;
-      const da = dq.answers.find((x) => x.id === a.id);
-      if (!da || !da.revealed) return;
-      da.revealed = false;
-      const creditedTo = d.creditedBy[da.id];
-      if (creditedTo) {
-        const p = d.audience.find((x) => x.id === creditedTo);
-        if (p) p.score = Math.max(0, p.score - da.points);
-      }
-      delete d.creditedBy[da.id];
-    });
-  }
-
-  function toggleSlot(a: Answer, index: number): void {
-    if (a.revealed) hideSlot(a);
-    else revealSlot(index);
-  }
-
-  function revealAll(): void {
-    if (!state || !q) return;
-    update((d) => {
-      const dq = d.questions.find((x) => x.id === q.id);
-      if (!dq) return;
-      dq.answers.forEach((a) => {
-        if (a.text.trim()) a.revealed = true;
-      });
-    });
-    fire('complete');
-  }
-
-  function hideAll(): void {
-    if (!state || !q) return;
-    // Refunds every credited answer as it clears, so scores always match the board.
-    update((d) => {
-      clearQuestionBoard(d, q.id);
-    });
-  }
-
-  function addStrike(): void {
-    update((d) => {
-      d.strikes = Math.min(MAX_STRIKES, d.strikes + 1);
-    });
-    fire('buzz');
-  }
-
-  function undoStrike(): void {
-    update((d) => {
-      d.strikes = Math.max(0, d.strikes - 1);
-    });
-  }
-
-  function clearStrikes(): void {
-    update((d) => {
-      d.strikes = 0;
-    });
-  }
-
-  function spin(): void {
-    if (!state || spinTimerRef.current) return;
-    if (state.audience.length === 0 || state.spotlight.spinning) return;
-
-    update((d) => {
-      d.spotlight = { ...d.spotlight, spinning: true, n: d.spotlight.n + 1 };
-    });
-    fire('spin');
-
-    spinTimerRef.current = setTimeout(() => {
-      spinTimerRef.current = null;
-      const chosen: string[] = [];
-
-      update((d) => {
-        let pool = d.audience.filter((p) => !pickedRef.current.has(p.id));
-        if (pool.length === 0) pool = d.audience;
-        if (pool.length === 0) {
-          d.spotlight = { playerId: null, spinning: false, n: d.spotlight.n + 1 };
-          return;
-        }
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        chosen.push(pick.id);
-        d.spotlight = { playerId: pick.id, spinning: false, n: d.spotlight.n + 1 };
-      });
-
-      if (chosen.length > 0) {
-        // Everyone has had a turn — start a fresh cycle with this pick in it.
-        if (pickedRef.current.has(chosen[0])) pickedRef.current.clear();
-        pickedRef.current.add(chosen[0]);
-        bumpPicked((n) => n + 1);
-      }
-      fire('spinstop');
-    }, SPIN_MS);
-  }
-
-  /** Escape hatch: never let a half-finished spin lock the panel. */
-  function cancelSpin(): void {
-    if (spinTimerRef.current) {
-      clearTimeout(spinTimerRef.current);
-      spinTimerRef.current = null;
-    }
-    update((d) => {
-      d.spotlight = { ...d.spotlight, spinning: false, n: d.spotlight.n + 1 };
-    });
-  }
-
-  function overrideSpotlight(playerId: string): void {
-    update((d) => {
-      d.spotlight = {
-        playerId: playerId || null,
-        spinning: false,
-        n: d.spotlight.n + 1,
-      };
-    });
-    if (playerId) {
-      pickedRef.current.add(playerId);
-      bumpPicked((n) => n + 1);
-    }
-  }
-
-  function resetPicked(): void {
-    pickedRef.current.clear();
-    bumpPicked((n) => n + 1);
-  }
+  const maxMembers = state?.settings.maxTeamMembers ?? DEFAULT_MAX_TEAM_MEMBERS;
 
   function adjustScore(playerId: string, delta: number): void {
     update((d) => {
@@ -326,48 +170,26 @@ export default function ControlPage() {
     });
   }
 
-  function goToQuestion(questionId: string): void {
-    update((d) => loadQuestion(d, questionId));
-  }
-
-  function stepQuestion(dir: 1 | -1): void {
-    if (!state) return;
-    const list = questionsInRound(state, state.currentRound);
-    if (list.length === 0) return;
-    const idx = list.findIndex((x) => x.id === state.currentQuestionId);
-    const target =
-      idx === -1 ? list[0] : list[Math.min(list.length - 1, Math.max(0, idx + dir))];
-    if (!target || target.id === state.currentQuestionId) return;
-    goToQuestion(target.id);
-  }
-
-  function stepRound(dir: 1 | -1): void {
-    if (!state) return;
-    const rounds = activeRounds(state);
-    if (rounds.length === 0) return;
-    const idx = rounds.indexOf(state.currentRound);
-    const target =
-      idx === -1
-        ? rounds[0]
-        : rounds[Math.min(rounds.length - 1, Math.max(0, idx + dir))];
-    const list = questionsInRound(state, target);
-    update((d) => {
-      d.currentRound = target;
-      if (list.length > 0) loadQuestion(d, list[0].id);
-    });
-  }
-
   function crownWinner(): void {
     if (!state) return;
     // One irreversible click sitting next to "Show leaderboard" was too easy to
     // hit by accident, and the hall cannot un-see the champion.
-    const top = leaderboard(state)[0];
-    if (!top) {
-      window.alert('Nobody has scored yet — there is no winner to crown.');
+    // Solo crowns the team; audience mode crowns the top individual.
+    const champion = isSolo
+      ? team && team.score > 0
+        ? { name: team.name, score: team.score }
+        : null
+      : leaderboard(state)[0] ?? null;
+    if (!champion) {
+      window.alert(
+        isSolo
+          ? 'The team has not scored yet — there is no winner to crown.'
+          : 'Nobody has scored yet — there is no winner to crown.'
+      );
       return;
     }
     const ok = window.confirm(
-      `Crown ${top.name} with ${top.score} points and end the game?\n\nThe whole hall will see this.`
+      `Crown ${champion.name} with ${champion.score} points and end the game?\n\nThe whole hall will see this.`
     );
     if (!ok) return;
     update((d) => {
@@ -377,57 +199,90 @@ export default function ControlPage() {
   }
 
   /* ---------------------------------------------------------------- */
+  /* Game mode: SOLO (one team) vs AUDIENCE (random person)            */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Picking a mode also starts the round, which is what the anchor asked for:
+   * one button, and the game is running.
+   */
+  function startMode(mode: GameMode): void {
+    update((d) => {
+      d.mode = mode;
+      if (mode === 'solo' && d.teams.length === 0) d.teams = [makeTeam('Team A')];
+      d.spotlight = {
+        playerId: null,
+        memberName: null,
+        spinning: false,
+        n: d.spotlight.n + 1,
+      };
+      d.strikes = 0;
+      const list = questionsInRound(d, d.currentRound);
+      const first = list[0] ?? d.questions[0];
+      if (first) {
+        loadQuestion(d, first.id);
+        d.phase = 'question';
+      } else {
+        d.phase = 'title';
+      }
+    });
+    resetPicked();
+  }
+
+  function addMember(): void {
+    const name = memberDraft.trim();
+    if (!name) return;
+    update((d) => {
+      if (d.teams.length === 0) d.teams = [makeTeam('Team A')];
+      const t = d.teams[0];
+      if (t.members.length >= d.settings.maxTeamMembers) return;
+      if (t.members.some((m) => m.toLowerCase() === name.toLowerCase())) return;
+      t.members.push(name);
+    });
+    setMemberDraft('');
+  }
+
+  function removeMember(name: string): void {
+    update((d) => {
+      const t = d.teams[0];
+      if (!t) return;
+      t.members = t.members.filter((m) => m !== name);
+    });
+    forgetPicked(name);
+  }
+
+  function renameTeam(name: string): void {
+    update((d) => {
+      if (d.teams.length === 0) d.teams = [makeTeam('Team A')];
+      d.teams[0].name = name;
+    });
+  }
+
+  function nudgeTeamScore(delta: number): void {
+    update((d) => {
+      const t = d.teams[0];
+      if (t) t.score = Math.max(0, t.score + delta);
+    });
+  }
+
+  function setTeamScore(value: number): void {
+    update((d) => {
+      const t = d.teams[0];
+      if (t) t.score = Math.max(0, Math.round(value));
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
   /* Keyboard — registered once, kept fresh through a ref              */
   /* ---------------------------------------------------------------- */
 
   const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
 
   onKeyRef.current = (e: KeyboardEvent) => {
-    // Never steal browser shortcuts (Ctrl+R must still reload).
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const tag = document.activeElement?.tagName ?? '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (!state || state.questions.length === 0) return;
-
-    if (/^[1-8]$/.test(e.key)) {
-      // Reveal only. Un-revealing costs someone points, so it stays a click.
-      revealSlot(Number(e.key) - 1);
-      return;
-    }
-
-    switch (e.key) {
-      case 'x':
-      case 'X':
-        addStrike();
-        break;
-      case 'z':
-      case 'Z':
-        undoStrike();
-        break;
-      case ' ':
-        // Also stops the focused button from re-firing on the space bar.
-        e.preventDefault();
-        spin();
-        break;
-      case 'ArrowRight':
-        e.preventDefault();
-        stepQuestion(1);
-        break;
-      case 'ArrowLeft':
-        e.preventDefault();
-        stepQuestion(-1);
-        break;
-      case 'r':
-      case 'R':
-        revealAll();
-        break;
-      case 'l':
-      case 'L':
-        setPhase('leaderboard');
-        break;
-      default:
-        break;
-    }
+    // One shared shortcut map, so the control panel and the projector window
+    // can never disagree about what a key does.
+    handleGameKey(e, actions);
   };
 
   useEffect(() => {
@@ -499,6 +354,8 @@ export default function ControlPage() {
   const roundQuestions = questionsInRound(state, state.currentRound);
   const posIdx = roundQuestions.findIndex((x) => x.id === state.currentQuestionId);
   const roundIdx = rounds.indexOf(state.currentRound);
+  /** The round after this one, or null when this is the last with questions. */
+  const nextRoundNum = roundIdx >= 0 ? (rounds[roundIdx + 1] ?? null) : (rounds[0] ?? null);
   const total = boardTotal(state);
   const spot = playerById(state, state.spotlight.playerId);
   const complete = isBoardComplete(q);
@@ -508,14 +365,319 @@ export default function ControlPage() {
     (_, i) => q?.answers[i] ?? null
   );
 
-  let playedCount = 0;
-  for (const p of state.audience) {
-    if (pickedRef.current.has(p.id)) playedCount += 1;
-  }
-
   return (
     <main className="app-shell">
       {head}
+
+      {/*
+        The operator cannot see the projector from where they sit, so spell out
+        exactly what the hall is looking at right now. Without this, a board
+        parked on the title screen reads as "broken" rather than "not started".
+      */}
+      <div
+        className={`notice ${state.phase === 'question' ? 'notice-ok' : 'notice-warn'}`}
+        style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+      >
+        <span style={{ letterSpacing: '0.18em', fontSize: 11, fontWeight: 800 }}>
+          AUDIENCE IS SEEING
+        </span>
+        <b style={{ fontSize: 16 }}>
+          {state.phase === 'title' && 'The title screen'}
+          {state.phase === 'question' &&
+            (q ? `Question ${posIdx >= 0 ? posIdx + 1 : '?'} — the board` : 'The board (no question loaded)')}
+          {state.phase === 'roundbreak' && `Round ${state.currentRound} break screen`}
+          {state.phase === 'thanks' && 'THANK YOU FOR PLAYING — three strikes'}
+          {state.phase === 'leaderboard' && 'The leaderboard'}
+          {state.phase === 'winner' && 'The winner screen'}
+        </b>
+        {state.phase === 'title' && (
+          <span className="spacer" style={{ minWidth: 8 }}>
+            <span className="muted" style={{ fontWeight: 600 }}>
+              &mdash; press SOLO or AUDIENCE below to start the round
+            </span>
+          </span>
+        )}
+      </div>
+
+      {/*
+        Three strikes ended the round. The hall is looking at THANK YOU FOR
+        PLAYING, so every way forward is gathered here in one place rather than
+        scattered across the panel.
+      */}
+      {state.phase === 'thanks' && (
+        <div className="panel" style={{ marginBottom: 16, borderColor: 'var(--gold)' }}>
+          <div className="panel-title">
+            <span>
+              {state.strikes >= MAX_STRIKES
+                ? 'Three strikes — what next?'
+                : 'Board cleared — what next?'}
+            </span>
+            <span className="tag tag-warn">Board is showing THANK YOU FOR PLAYING</span>
+          </div>
+
+          {/* The one action the operator wants 90% of the time. */}
+          <div className="row" style={{ marginBottom: 12 }}>
+            {nextRoundNum !== null ? (
+              <button
+                type="button"
+                className="btn btn-gold btn-lg"
+                onClick={() => startRound(nextRoundNum)}
+              >
+                NEXT ROUND &rarr; Round {nextRoundNum}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-gold btn-lg"
+                onClick={() => setPhase('leaderboard')}
+              >
+                THAT WAS THE LAST ROUND &rarr; Leaderboard
+              </button>
+            )}
+          </div>
+
+          <p className="hint" style={{ marginBottom: 12 }}>
+            Or jump to any round, or go back into the question that just ended.
+          </p>
+
+          <div className="row">
+            {rounds.map((r) => (
+              <button
+                key={`start-round-${r}`}
+                type="button"
+                className={`btn ${r === state.currentRound ? 'btn-ghost' : 'btn-gold'}`}
+                onClick={() => startRound(r)}
+              >
+                {r === state.currentRound ? `Replay Round ${r}` : `Start Round ${r}`}
+              </button>
+            ))}
+          </div>
+
+          <div className="row" style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn btn-blue btn-sm"
+              onClick={() => {
+                clearStrikes();
+                setPhase('question');
+              }}
+            >
+              {state.strikes >= MAX_STRIKES
+                ? 'Back to the question (clears strikes)'
+                : 'Back to the board'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setPhase('leaderboard')}
+            >
+              Show leaderboard
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={crownWinner}>
+              Crown winner
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* --- START A ROUND: pick the mode, and the round begins --- */}
+      <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panel-title">
+          <span>Start a round</span>
+          <span className={isSolo ? 'tag tag-ok' : 'tag tag-warn'}>
+            {isSolo ? 'SOLO — one team' : 'AUDIENCE — random person'}
+          </span>
+        </div>
+        <div className="row">
+          <button
+            type="button"
+            className={`btn btn-lg ${isSolo ? 'btn-gold' : 'btn-ghost'}`}
+            onClick={() => startMode('solo')}
+          >
+            SOLO
+          </button>
+          <button
+            type="button"
+            className={`btn btn-lg ${!isSolo ? 'btn-gold' : 'btn-ghost'}`}
+            onClick={() => startMode('audience')}
+          >
+            AUDIENCE
+          </button>
+          <button type="button" className="btn btn-lg btn-ghost" disabled title="Not built yet">
+            TEAM (soon)
+          </button>
+        </div>
+        <p className="hint" style={{ marginTop: 10 }}>
+          {isSolo ? (
+            <>
+              <b>Solo:</b> one team plays the board. Type the members below; SPIN picks
+              which of them answers next, and every correct answer adds to the team score.
+            </>
+          ) : (
+            <>
+              <b>Audience:</b> SPIN picks a random person from the whole uploaded list and
+              each person keeps their own score.
+            </>
+          )}{' '}
+          Pressing either button reloads the first question of Round {state.currentRound} and
+          starts the round.
+        </p>
+      </div>
+
+      {/* --- SOLO TEAM SETUP --- */}
+      {isSolo && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel-title">
+            <span>{team?.name ?? 'Team A'}</span>
+            <span className={(team?.members.length ?? 0) > 0 ? 'tag tag-ok' : 'tag tag-bad'}>
+              {team?.members.length ?? 0} of {maxMembers} members
+            </span>
+          </div>
+
+          <div className="grid-2">
+            <div>
+              <label className="field">
+                <span>Team name</span>
+                <input
+                  className="input"
+                  value={team?.name ?? 'Team A'}
+                  onChange={(e) => renameTeam(e.target.value)}
+                />
+              </label>
+
+              <label className="field">
+                <span>Add a member</span>
+                <div className="row" style={{ flexWrap: 'nowrap' }}>
+                  <input
+                    className="input"
+                    placeholder="Type a name, press Enter"
+                    value={memberDraft}
+                    onChange={(e) => setMemberDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addMember();
+                      }
+                    }}
+                    disabled={(team?.members.length ?? 0) >= maxMembers}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-blue"
+                    onClick={addMember}
+                    disabled={
+                      !memberDraft.trim() || (team?.members.length ?? 0) >= maxMembers
+                    }
+                  >
+                    Add
+                  </button>
+                </div>
+              </label>
+
+              {(team?.members.length ?? 0) >= maxMembers && (
+                <p className="hint">
+                  Team is full. Raise the limit in Admin &rarr; Settings, or remove someone.
+                </p>
+              )}
+
+              {(team?.members.length ?? 0) === 0 && (
+                <div className="notice notice-warn">
+                  No members yet. Type at least one name, or SPIN will have nobody to pick.
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div className="field">
+                <span>Members</span>
+                {team && team.members.length > 0 ? (
+                  <div className="scroll-y" style={{ maxHeight: 200 }}>
+                    {team.members.map((m) => (
+                      <div className="q-row" key={m} style={{ marginBottom: 6 }}>
+                        <span className="q-badge">
+                          {pickedRef.current.has(m) ? 'PLAYED' : 'READY'}
+                        </span>
+                        <div className="q-text">{m}</div>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => removeMember(m)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="empty-note" style={{ padding: 16 }}>
+                    Nobody added yet.
+                  </p>
+                )}
+              </div>
+
+              <div className="field">
+                <span>Team score</span>
+                <div className="row" style={{ flexWrap: 'nowrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => nudgeTeamScore(-10)}
+                  >
+                    &minus;10
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => nudgeTeamScore(-5)}
+                  >
+                    &minus;5
+                  </button>
+                  <input
+                    className="input input-sm mono"
+                    style={{ maxWidth: 90, textAlign: 'center' }}
+                    inputMode="numeric"
+                    value={teamScoreDraft ?? String(team?.score ?? 0)}
+                    onChange={(e) => setTeamScoreDraft(e.target.value)}
+                    onBlur={() => {
+                      if (teamScoreDraft !== null) {
+                        const n = Number(teamScoreDraft);
+                        if (Number.isFinite(n)) setTeamScore(n);
+                        setTeamScoreDraft(null);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => nudgeTeamScore(5)}
+                  >
+                    +5
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => nudgeTeamScore(10)}
+                  >
+                    +10
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className={`btn btn-sm ${state.autoAward ? 'btn-green' : 'btn-ghost'}`}
+                onClick={() =>
+                  update((d) => {
+                    d.autoAward = !d.autoAward;
+                  })
+                }
+              >
+                {state.autoAward ? 'Auto points: ON' : 'Auto points: OFF (type by hand)'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="grid-2">
         {/* ============================= LEFT ============================= */}
@@ -687,13 +849,22 @@ export default function ControlPage() {
             <div className="panel-title">
               <span>On the spot</span>
               <span className="tag">
-                {playedCount} of {state.audience.length} played
+                {playedCount} of {spinPoolSize} played
               </span>
             </div>
 
-            {state.audience.length === 0 ? (
+            {spinPoolSize === 0 ? (
               <div className="notice notice-warn" style={{ marginBottom: 0 }}>
-                No audience list uploaded. Add names in <b>Admin</b> before spinning.
+                {isSolo ? (
+                  <>
+                    <b>{team?.name ?? 'Team A'}</b> has no members yet. Add names in the
+                    team panel above before spinning.
+                  </>
+                ) : (
+                  <>
+                    No audience list uploaded. Add names in <b>Admin</b> before spinning.
+                  </>
+                )}
               </div>
             ) : (
               <>
@@ -712,57 +883,72 @@ export default function ControlPage() {
                   className="q-row is-active"
                   style={{ marginTop: 12, marginBottom: 10 }}
                 >
-                  <span className="q-badge">{spot ? spot.score : 0}</span>
+                  <span className="q-badge">
+                    {isSolo ? (team?.score ?? 0) : (spot?.score ?? 0)}
+                  </span>
                   <div>
                     <div className="q-text" style={{ fontSize: 16 }}>
                       {state.spotlight.spinning
                         ? 'Picking someone…'
-                        : (spot?.name ?? 'Nobody on the spot')}
+                        : isSolo
+                          ? (state.spotlight.memberName ?? 'Nobody on the spot')
+                          : (spot?.name ?? 'Nobody on the spot')}
                     </div>
                     <div className="q-meta">
                       {state.spotlight.spinning
                         ? 'The board is shuffling names'
-                        : spot
-                          ? spot.detail || 'One guess, then spin again'
-                          : 'Press SPIN or pick someone below'}
+                        : isSolo
+                          ? state.spotlight.memberName
+                            ? `Answering for ${team?.name ?? 'Team A'}`
+                            : 'Press SPIN to pick a team member'
+                          : spot
+                            ? spot.detail || 'One guess, then spin again'
+                            : 'Press SPIN or pick someone below'}
                     </div>
                   </div>
                   <span />
                 </div>
 
                 <div className="row">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => spot && adjustScore(spot.id, -10)}
-                    disabled={!spot}
-                  >
-                    &minus;10
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => spot && adjustScore(spot.id, -5)}
-                    disabled={!spot}
-                  >
-                    &minus;5
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-green btn-sm"
-                    onClick={() => spot && adjustScore(spot.id, 5)}
-                    disabled={!spot}
-                  >
-                    +5
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-green btn-sm"
-                    onClick={() => spot && adjustScore(spot.id, 10)}
-                    disabled={!spot}
-                  >
-                    +10
-                  </button>
+                  {/* Solo scores belong to the team, so these per-person nudges
+                      only make sense in audience mode. The team's own +/- and
+                      type-in box live in the team panel above. */}
+                  {!isSolo && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => spot && adjustScore(spot.id, -10)}
+                        disabled={!spot}
+                      >
+                        &minus;10
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => spot && adjustScore(spot.id, -5)}
+                        disabled={!spot}
+                      >
+                        &minus;5
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-green btn-sm"
+                        onClick={() => spot && adjustScore(spot.id, 5)}
+                        disabled={!spot}
+                      >
+                        +5
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-green btn-sm"
+                        onClick={() => spot && adjustScore(spot.id, 10)}
+                        disabled={!spot}
+                      >
+                        +10
+                      </button>
+                    </>
+                  )}
                   <span className="spacer" />
                   {state.spotlight.spinning && (
                     <button
@@ -775,27 +961,29 @@ export default function ControlPage() {
                   )}
                 </div>
 
-                <label className="field" style={{ marginTop: 12, marginBottom: 8 }}>
-                  <span>Override the pick</span>
-                  <select
-                    className="select"
-                    value={state.spotlight.playerId ?? ''}
-                    onChange={(e) => {
-                      overrideSpotlight(e.target.value);
-                      // Hand focus back, or the select keeps swallowing every
-                      // keyboard shortcut and re-picks on each arrow key.
-                      e.currentTarget.blur();
-                    }}
-                  >
-                    <option value="">— nobody —</option>
-                    {state.audience.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                        {p.detail ? ` · ${p.detail}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                {!isSolo && (
+                  <label className="field" style={{ marginTop: 12, marginBottom: 8 }}>
+                    <span>Override the pick</span>
+                    <select
+                      className="select"
+                      value={state.spotlight.playerId ?? ''}
+                      onChange={(e) => {
+                        overrideSpotlight(e.target.value);
+                        // Hand focus back, or the select keeps swallowing every
+                        // keyboard shortcut and re-picks on each arrow key.
+                        e.currentTarget.blur();
+                      }}
+                    >
+                      <option value="">— nobody —</option>
+                      {state.audience.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                          {p.detail ? ` · ${p.detail}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
 
                 <div className="row">
                   <button

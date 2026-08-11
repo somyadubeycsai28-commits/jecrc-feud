@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useGame } from '@/lib/store';
+import { handleGameKey, useGameActions } from '@/lib/actions';
 import { isAudioUnlocked, playSound, unlockAudio } from '@/lib/sound';
 import {
   ANSWERS_PER_QUESTION,
@@ -25,8 +25,8 @@ import {
   makeId,
   playerById,
   questionsInRound,
+  soloTeam,
   type Answer,
-  type Player,
 } from '@/lib/types';
 
 /** Confetti palette — gold, blue, red, white, green. */
@@ -50,7 +50,11 @@ type ConfettiPiece = {
 };
 
 export default function BoardPage() {
-  const { state } = useGame();
+  // The projector window runs the SAME actions as the control panel, because a
+  // key press only ever reaches the focused window. An operator standing at the
+  // projector must be able to drive the game from here.
+  const actions = useGameActions();
+  const { state } = actions;
 
   /* ---------------------------------------------------------------- */
   /* Local, client-only view state                                     */
@@ -62,6 +66,7 @@ export default function BoardPage() {
   const [flashStrike, setFlashStrike] = useState(false);
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
   const [cursorHidden, setCursorHidden] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Values pulled out so effects can depend on primitives, not on the whole
   // state object (which gets a new identity on every single sync message).
@@ -75,12 +80,20 @@ export default function BoardPage() {
   const lastSoundRef = useRef<number | null>(null);
   const prevStrikesRef = useRef<number | null>(null);
   const prevSpinningRef = useRef(false);
-  const audienceRef = useRef<Player[]>([]);
+  /** Names the shuffle can flash through: team members in solo, the hall otherwise. */
+  const shufflePoolRef = useRef<string[]>([]);
 
-  // Keep the newest audience list reachable from inside the shuffle interval
-  // without making the interval restart every time the state syncs.
+  // Keep the newest pool reachable from inside the shuffle interval without
+  // making the interval restart every time the state syncs.
   useEffect(() => {
-    audienceRef.current = state?.audience ?? [];
+    if (!state) {
+      shufflePoolRef.current = [];
+      return;
+    }
+    shufflePoolRef.current =
+      state.mode === 'solo'
+        ? soloTeam(state)?.members ?? []
+        : state.audience.map((p) => p.name);
   });
 
   /* ---------------------------------------------------------------- */
@@ -157,10 +170,10 @@ export default function BoardPage() {
 
     let frame = 0;
     const id = window.setInterval(() => {
-      const pool = audienceRef.current;
+      const pool = shufflePoolRef.current;
       if (pool.length === 0) return;
       const pick = pool[Math.floor(Math.random() * pool.length)];
-      if (pick) setShuffleName(pick.name);
+      if (pick) setShuffleName(pick);
       frame += 1;
       if (frame % TICK_EVERY === 0 && isAudioUnlocked()) playSound('spin');
     }, SHUFFLE_MS);
@@ -232,15 +245,43 @@ export default function BoardPage() {
     toggleFullscreen();
   }, [toggleFullscreen, unlock]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'f' && e.key !== 'F') return;
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+  /**
+   * Keyboard. Registered once and kept fresh through a ref, so the listener is
+   * not torn down and rebuilt on every state sync.
+   *
+   * `quiet: true` suppresses the confirm dialogs the control panel shows — a
+   * browser prompt on a 20-foot projector in front of the whole hall is never
+   * acceptable.
+   */
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKeyRef.current = (e: KeyboardEvent) => {
+    if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
       onFullscreenClick();
-    };
+      return;
+    }
+    handleGameKey(e, actions, { quiet: true });
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onFullscreenClick]);
+  }, []);
+
+  /**
+   * Track real fullscreen state.
+   *
+   * A key press only reaches this window when this window has focus, so an
+   * operator sitting in the control panel can press F all night and nothing
+   * happens. Knowing whether we are actually fullscreen lets the button stay
+   * clearly visible until the job is done, instead of hiding at 28% opacity.
+   */
+  useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
 
   /* ---------------------------------------------------------------- */
   /* Hide the mouse pointer after 3s — a cursor on the projector looks  */
@@ -277,23 +318,45 @@ export default function BoardPage() {
 
   const { settings } = state;
   const question = currentQuestion(state);
-  const rows = leaderboard(state);
+  /**
+   * One shape for both modes, so the leaderboard and winner screens do not need
+   * to know whether they are showing people or a team.
+   */
+  const soloTeamForBoard = state.mode === 'solo' ? soloTeam(state) : null;
+  const rows: { id: string; name: string; detail: string; score: number }[] =
+    soloTeamForBoard
+      ? [
+          {
+            id: soloTeamForBoard.id,
+            name: soloTeamForBoard.name,
+            detail: soloTeamForBoard.members.join(' · '),
+            score: soloTeamForBoard.score,
+          },
+        ]
+      : leaderboard(state).map((p) => ({
+          id: p.id,
+          name: p.name,
+          detail: p.detail,
+          score: p.score,
+        }));
 
+  // Prominent until we are actually fullscreen, then it fades away with the
+  // cursor so the hall never sees a button on the projector.
   const fullscreenBtn = (
     <button
       type="button"
-      className="btn btn-ghost btn-sm"
+      className={`btn btn-sm ${isFullscreen ? 'btn-ghost' : 'btn-gold'}`}
       onClick={onFullscreenClick}
       style={{
         position: 'fixed',
         right: 14,
         bottom: 14,
         zIndex: 50,
-        opacity: cursorHidden ? 0 : 0.28,
+        opacity: isFullscreen ? (cursorHidden ? 0 : 0.25) : 1,
         transition: 'opacity 0.35s ease',
       }}
     >
-      Fullscreen (F)
+      {isFullscreen ? 'Exit fullscreen (F)' : 'Click here for fullscreen (F)'}
     </button>
   );
 
@@ -307,7 +370,9 @@ export default function BoardPage() {
         <div className="center-inner">
           <p className="kicker">Survey says</p>
           <h1 className="mega-title">{settings.eventTitle}</h1>
-          <p className="mega-sub">{settings.eventSubtitle}</p>
+          {settings.eventSubtitle.trim() ? (
+            <p className="mega-sub">{settings.eventSubtitle}</p>
+          ) : null}
           {audioReady ? (
             <p className="kicker">Waiting for the host&hellip;</p>
           ) : (
@@ -338,15 +403,22 @@ export default function BoardPage() {
     );
 
     const player = playerById(state, state.spotlight.playerId);
-    const hasAudience = state.audience.length > 0;
-    const isShuffling = state.spotlight.spinning && hasAudience;
+    const isSolo = state.mode === 'solo';
+    const team = soloTeam(state);
+    // Solo spins through the team's members; audience mode through the whole hall.
+    const poolSize = isSolo ? (team?.members.length ?? 0) : state.audience.length;
+    const isShuffling = state.spotlight.spinning && poolSize > 0;
+    const onTheSpot = isSolo ? state.spotlight.memberName : player?.name ?? null;
+    const onTheSpotDetail = isSolo ? null : player?.detail ?? null;
 
     screen = (
       <div className="stage">
         <div className="stage-head">
           <div className="brand">
             {settings.eventTitle}
-            <small>{settings.eventSubtitle}</small>
+            {settings.eventSubtitle.trim() ? (
+              <small>{settings.eventSubtitle}</small>
+            ) : null}
           </div>
 
           <div className="row" style={{ gap: 'clamp(10px, 1.4vw, 22px)' }}>
@@ -403,16 +475,26 @@ export default function BoardPage() {
 
           {isShuffling ? (
             <span className="spotlight-name">{shuffleName || '…'}</span>
-          ) : player ? (
+          ) : onTheSpot ? (
             <>
-              <span className="spotlight-name">{player.name}</span>
-              {player.detail ? (
-                <span className="spotlight-detail">{player.detail}</span>
+              <span className="spotlight-name">{onTheSpot}</span>
+              {onTheSpotDetail ? (
+                <span className="spotlight-detail">{onTheSpotDetail}</span>
               ) : null}
             </>
           ) : (
             <span className="spotlight-detail muted">Anchor picks the next player</span>
           )}
+
+          {/* Solo mode: the team and its running score sit beside the player. */}
+          {isSolo && team ? (
+            <>
+              <span className="spotlight-label" style={{ marginLeft: 'auto' }}>
+                {team.name}
+              </span>
+              <span className="spotlight-name">{team.score}</span>
+            </>
+          ) : null}
         </div>
 
         <div className="board-foot">
@@ -447,6 +529,42 @@ export default function BoardPage() {
           <p className="kicker">That&rsquo;s the end of the round</p>
           <h1 className="mega-title">ROUND {state.currentRound}</h1>
           <p className="mega-sub">Get ready</p>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---- thank you (three strikes) ---------------------------------- */
+
+  if (state.phase === 'thanks') {
+    const scored = state.mode === 'solo' ? soloTeamForBoard : null;
+    // The round can end two ways, and the hall should be told which.
+    const byStrikes = state.strikes >= MAX_STRIKES;
+    screen = (
+      <div className="center-screen">
+        <div className="center-inner">
+          {byStrikes ? (
+            <div className="strike-row">
+              {Array.from({ length: MAX_STRIKES }, (_, i) => (
+                <div className="strike is-on" key={`out-${i}`}>
+                  X
+                </div>
+              ))}
+            </div>
+          ) : null}
+          <p className="kicker">
+            {byStrikes
+              ? 'Three strikes — that’s the round'
+              : 'Every answer found — the board is cleared'}
+          </p>
+          <h1 className="mega-title">THANK YOU FOR PLAYING</h1>
+          {scored ? (
+            <p className="mega-sub">
+              {scored.name} &mdash; {scored.score} points
+            </p>
+          ) : (
+            <p className="mega-sub">Round {state.currentRound} complete</p>
+          )}
         </div>
       </div>
     );

@@ -36,8 +36,31 @@ export type Phase =
   | 'title'
   | 'question'
   | 'roundbreak'
+  /** Reached automatically on the third strike. */
+  | 'thanks'
   | 'leaderboard'
   | 'winner';
+
+/**
+ * How a round is played.
+ *
+ *  audience — the anchor spins and the app picks a random person from the whole
+ *             uploaded list; every individual keeps their own score.
+ *  solo     — a single team ("Team A") whose members the anchor types in by
+ *             hand; one score for the team.
+ *
+ * 'team' (Team A vs Team B) is the next mode; the shape below already supports
+ * more than one team so adding it does not require another migration.
+ */
+export type GameMode = 'audience' | 'solo';
+
+export type Team = {
+  id: string;
+  name: string;
+  /** Names typed by the anchor. Not linked to the audience list. */
+  members: string[];
+  score: number;
+};
 
 export type SoundKind =
   | 'ding'
@@ -59,10 +82,14 @@ export type Settings = {
   totalRounds: number;
   /** How many answers a board shows. The spec is 8. */
   answersPerQuestion: number;
+  /** Cap on members per team. 5 by default; adjustable. */
+  maxTeamMembers: number;
 };
 
 export type Spotlight = {
   playerId: string | null;
+  /** Solo mode: the chosen team member's name, since members are plain strings. */
+  memberName: string | null;
   spinning: boolean;
   /** Bump to re-trigger the spin animation on the board window. */
   n: number;
@@ -80,6 +107,11 @@ export type GameState = {
   strikes: number;
   spotlight: Spotlight;
   sound: SoundEvent;
+  mode: GameMode;
+  /** Solo uses teams[0] only. Team mode will use teams[0] and teams[1]. */
+  teams: Team[];
+  /** Solo/team: revealing an answer adds its points to the team automatically. */
+  autoAward: boolean;
   /**
    * answerId -> playerId, written in the same update() that flips `revealed`.
    * Keeping the ledger in shared state (rather than a window-local ref) is what
@@ -91,6 +123,7 @@ export type GameState = {
 
 export const ANSWERS_PER_QUESTION = 8;
 export const MAX_STRIKES = 3;
+export const DEFAULT_MAX_TEAM_MEMBERS = 5;
 
 let idCounter = 0;
 
@@ -121,9 +154,10 @@ export function defaultState(): GameState {
     rev: 0,
     settings: {
       eventTitle: 'JECRC FEUD',
-      eventSubtitle: "Fresher's Party",
+      eventSubtitle: '',
       totalRounds: 3,
       answersPerQuestion: ANSWERS_PER_QUESTION,
+      maxTeamMembers: DEFAULT_MAX_TEAM_MEMBERS,
     },
     questions: [],
     audience: [],
@@ -131,10 +165,45 @@ export function defaultState(): GameState {
     currentRound: 1,
     currentQuestionId: null,
     strikes: 0,
-    spotlight: { playerId: null, spinning: false, n: 0 },
+    spotlight: { playerId: null, memberName: null, spinning: false, n: 0 },
     sound: { n: 0, kind: 'ding' },
     creditedBy: {},
+    mode: 'audience',
+    teams: [],
+    autoAward: true,
   };
+}
+
+export function makeTeam(name: string): Team {
+  return { id: makeId('t'), name, members: [], score: 0 };
+}
+
+/** Solo mode plays with a single team; this is it. */
+export function soloTeam(state: GameState): Team | null {
+  return state.teams[0] ?? null;
+}
+
+/**
+ * Whoever should receive points right now.
+ *
+ * In audience mode that is the spotlit person; in solo mode it is Team A. Both
+ * live in the same `creditedBy` ledger, keyed by answer id, so one refund path
+ * serves both.
+ */
+export function creditTargetId(state: GameState): string | null {
+  if (state.mode === 'solo') return soloTeam(state)?.id ?? null;
+  return state.spotlight.playerId;
+}
+
+/** Adds points to a player or a team, whichever the id belongs to. */
+export function addScore(state: GameState, targetId: string, delta: number): void {
+  const team = state.teams.find((t) => t.id === targetId);
+  if (team) {
+    team.score = Math.max(0, team.score + delta);
+    return;
+  }
+  const player = state.audience.find((p) => p.id === targetId);
+  if (player) player.score = Math.max(0, player.score + delta);
 }
 
 /**
@@ -149,11 +218,8 @@ export function clearQuestionBoard(state: GameState, questionId: string): void {
   for (const a of q.answers) {
     if (!a.revealed) continue;
     a.revealed = false;
-    const playerId = state.creditedBy[a.id];
-    if (playerId) {
-      const p = state.audience.find((x) => x.id === playerId);
-      if (p) p.score = Math.max(0, p.score - a.points);
-    }
+    const targetId = state.creditedBy[a.id];
+    if (targetId) addScore(state, targetId, -a.points);
     delete state.creditedBy[a.id];
   }
 }
