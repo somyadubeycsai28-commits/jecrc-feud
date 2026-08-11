@@ -14,20 +14,40 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { handleGameKey, useGameActions } from '@/lib/actions';
+import { ROUND_ANNOUNCE_MS, handleGameKey, useGameActions } from '@/lib/actions';
 import { isAudioUnlocked, playSound, unlockAudio } from '@/lib/sound';
 import {
   ANSWERS_PER_QUESTION,
   MAX_STRIKES,
+  activeRounds,
   boardTotal,
   currentQuestion,
+  isSpecialRound,
   leaderboard,
   makeId,
   playerById,
   questionsInRound,
+  roundLabel,
   soloTeam,
   type Answer,
 } from '@/lib/types';
+
+/**
+ * Stage curtains that part when a round opens.
+ *
+ * Given a `key` that changes per round, React remounts it and the CSS
+ * animations replay from the top — which is how the reveal re-triggers without
+ * any JavaScript timing.
+ */
+function Curtains() {
+  return (
+    <div className="curtain" aria-hidden="true">
+      <div className="curtain-panel curtain-left" />
+      <div className="curtain-panel curtain-right" />
+      <div className="curtain-valance" />
+    </div>
+  );
+}
 
 /** Confetti palette — gold, blue, red, white, green. */
 const CONFETTI_COLORS = ['#ffc72c', '#1e5ae0', '#e11d2e', '#ffffff', '#17a44c'];
@@ -67,6 +87,7 @@ export default function BoardPage() {
   const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
   const [cursorHidden, setCursorHidden] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [countdown, setCountdown] = useState(0);
 
   // Values pulled out so effects can depend on primitives, not on the whole
   // state object (which gets a new identity on every single sync message).
@@ -269,6 +290,27 @@ export default function BoardPage() {
   }, []);
 
   /**
+   * Round-opening countdown.
+   *
+   * Purely visual — the actual hand-over to the question is scheduled by the
+   * window that pressed NEXT ROUND, so play still begins on time even if this
+   * window is opened late or refreshed mid-count.
+   */
+  const announcing = state?.announcing ?? false;
+  const announceRound = state?.currentRound ?? 0;
+  useEffect(() => {
+    if (!announcing) {
+      setCountdown(0);
+      return undefined;
+    }
+    setCountdown(Math.round(ROUND_ANNOUNCE_MS / 1000));
+    const id = window.setInterval(() => {
+      setCountdown((c) => (c > 0 ? c - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [announcing, announceRound]);
+
+  /**
    * Track real fullscreen state.
    *
    * A key press only reaches this window when this window has focus, so an
@@ -322,6 +364,14 @@ export default function BoardPage() {
    * One shape for both modes, so the leaderboard and winner screens do not need
    * to know whether they are showing people or a team.
    */
+  /** Which round the NEXT ROUND control should jump to, or null on the last one. */
+  const boardRounds = activeRounds(state);
+  const boardRoundIdx = boardRounds.indexOf(state.currentRound);
+  const nextRoundNum =
+    boardRoundIdx >= 0
+      ? (boardRounds[boardRoundIdx + 1] ?? null)
+      : (boardRounds[0] ?? null);
+
   const soloTeamForBoard = state.mode === 'solo' ? soloTeam(state) : null;
   const rows: { id: string; name: string; detail: string; score: number }[] =
     soloTeamForBoard
@@ -339,6 +389,39 @@ export default function BoardPage() {
           detail: p.detail,
           score: p.score,
         }));
+
+  /**
+   * Mid-game NEXT ROUND, for an operator standing at the projector.
+   *
+   * It fades out with the cursor exactly like the fullscreen control, so the
+   * hall never sees a button parked on the board. Ending a round early is
+   * destructive, so it confirms first — there is no undo in front of an audience.
+   */
+  const nextRoundBtn =
+    state.phase === 'question' ? (
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={() => {
+          const target = nextRoundNum;
+          const label =
+            target !== null ? `move on to Round ${target}` : 'finish and show the leaderboard';
+          if (!window.confirm(`End Round ${state.currentRound} now and ${label}?`)) return;
+          if (target !== null) actions.startRound(target);
+          else actions.setPhase('leaderboard');
+        }}
+        style={{
+          position: 'fixed',
+          left: 14,
+          bottom: 14,
+          zIndex: 50,
+          opacity: cursorHidden ? 0 : 0.28,
+          transition: 'opacity 0.35s ease',
+        }}
+      >
+        {nextRoundNum !== null ? `Next round (${nextRoundNum}) →` : 'Finish → leaderboard'}
+      </button>
+    ) : null;
 
   // Prominent until we are actually fullscreen, then it fades away with the
   // cursor so the hall never sees a button on the projector.
@@ -422,7 +505,14 @@ export default function BoardPage() {
           </div>
 
           <div className="row" style={{ gap: 'clamp(10px, 1.4vw, 22px)' }}>
-            <span className="round-chip">ROUND {state.currentRound}</span>
+            <span
+              className={
+                'round-chip' +
+                (isSpecialRound(state, state.currentRound) ? ' is-double' : '')
+              }
+            >
+              {roundLabel(state, state.currentRound).toUpperCase()}
+            </span>
             {qIndex >= 0 ? (
               <span className="kicker">
                 Q {qIndex + 1} / {inRound.length}
@@ -522,13 +612,74 @@ export default function BoardPage() {
 
   /* ---- round break ------------------------------------------------ */
 
-  if (state.phase === 'roundbreak') {
+  if (state.phase === 'roundbreak' && isSpecialRound(state, state.currentRound)) {
+    // The student council gets its own entrance: the screen blacks out, a light
+    // sweeps across it, and the callout lands word by word.
+    const sp = settings.special;
+    screen = (
+      <div className="special-screen">
+        <Curtains key={`curtain-special-${state.currentRound}`} />
+        <div className="special-inner">
+          <span className="special-badge">{sp.label || 'SPECIAL ROUND'}</span>
+
+          <div className="special-callout">
+            {(sp.callout || 'YOUR TURN').split(/\s+/).map((word, i) => (
+              <span
+                key={`${word}-${i}`}
+                style={{ animationDelay: `${1.95 + i * 0.18}s` }}
+              >
+                {word}
+              </span>
+            ))}
+          </div>
+
+          {sp.subCallout ? <p className="special-sub">{sp.subCallout}</p> : null}
+
+          {state.announcing ? (
+            <span className="special-count">{countdown > 0 ? countdown : 'GO'}</span>
+          ) : (
+            <p className="special-sub">Get ready</p>
+          )}
+        </div>
+      </div>
+    );
+  } else if (state.phase === 'roundbreak') {
+    const inThisRound = questionsInRound(state, state.currentRound).length;
     screen = (
       <div className="center-screen">
+        <Curtains key={`curtain-round-${state.currentRound}`} />
         <div className="center-inner">
-          <p className="kicker">That&rsquo;s the end of the round</p>
+          <p className="kicker">
+            {state.announcing ? 'Coming up next' : 'Between rounds'}
+          </p>
           <h1 className="mega-title">ROUND {state.currentRound}</h1>
-          <p className="mega-sub">Get ready</p>
+          <p className="mega-sub">
+            {inThisRound} {inThisRound === 1 ? 'question' : 'questions'}
+            {soloTeamForBoard ? ` · ${soloTeamForBoard.name}` : ''}
+          </p>
+
+          {state.announcing ? (
+            <div
+              style={{
+                marginTop: '2vh',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '0.6vh',
+              }}
+            >
+              <span className="kicker">Starting in</span>
+              <span
+                className="mega-title"
+                style={{ fontSize: 'clamp(64px, 16vw, 240px)', lineHeight: 1 }}
+                aria-live="polite"
+              >
+                {countdown > 0 ? countdown : 'GO'}
+              </span>
+            </div>
+          ) : (
+            <p className="kicker">Get ready</p>
+          )}
         </div>
       </div>
     );
@@ -540,6 +691,11 @@ export default function BoardPage() {
     const scored = state.mode === 'solo' ? soloTeamForBoard : null;
     // The round can end two ways, and the hall should be told which.
     const byStrikes = state.strikes >= MAX_STRIKES;
+    // The special round ends on its punchline instead of the usual sign-off —
+    // deliberately the same line whether they won or lost.
+    const wasSpecial = isSpecialRound(state, state.currentRound);
+    const punchline = settings.special.endingLine.trim();
+
     screen = (
       <div className="center-screen">
         <div className="center-inner">
@@ -557,13 +713,41 @@ export default function BoardPage() {
               ? 'Three strikes — that’s the round'
               : 'Every answer found — the board is cleared'}
           </p>
-          <h1 className="mega-title">THANK YOU FOR PLAYING</h1>
+          {wasSpecial && punchline ? (
+            <>
+              <h1 className="punchline">{punchline}</h1>
+              <p className="mega-sub">Thank you for playing</p>
+            </>
+          ) : (
+            <h1 className="mega-title">THANK YOU FOR PLAYING</h1>
+          )}
           {scored ? (
             <p className="mega-sub">
               {scored.name} &mdash; {scored.score} points
             </p>
           ) : (
             <p className="mega-sub">Round {state.currentRound} complete</p>
+          )}
+
+          {/* Drive the game onward from this window too, not only from control. */}
+          {nextRoundNum !== null ? (
+            <button
+              type="button"
+              className="btn btn-gold btn-lg"
+              onClick={() => actions.startRound(nextRoundNum)}
+              style={{ marginTop: '1vh' }}
+            >
+              NEXT ROUND &rarr; Round {nextRoundNum}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-gold btn-lg"
+              onClick={() => actions.setPhase('leaderboard')}
+              style={{ marginTop: '1vh' }}
+            >
+              SHOW THE LEADERBOARD
+            </button>
           )}
         </div>
       </div>
@@ -691,6 +875,7 @@ export default function BoardPage() {
         </div>
       ) : null}
 
+      {nextRoundBtn}
       {fullscreenBtn}
     </main>
   );

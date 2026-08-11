@@ -15,6 +15,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { defaultState, type GameState, type SoundKind } from './types';
 
+/**
+ * DO NOT RENAME THESE.
+ *
+ * The app was renamed to JECRC FORTUNE, but these keys deliberately keep the
+ * old name. They are the address of the operator's saved questions and audience
+ * list in this browser — changing them silently orphans everything already
+ * entered, which would be discovered on event night. They are internal and
+ * never shown to anyone.
+ */
 const STORAGE_KEY = 'jecrc-feud:state:v1';
 const CHANNEL_NAME = 'jecrc-feud';
 
@@ -41,13 +50,18 @@ function normalise(raw: unknown): GameState {
   return {
     ...base,
     ...s,
-    settings: { ...base.settings, ...(s.settings ?? {}) },
+    settings: {
+      ...base.settings,
+      ...(s.settings ?? {}),
+      special: { ...base.settings.special, ...(s.settings?.special ?? {}) },
+    },
     spotlight: { ...base.spotlight, ...(s.spotlight ?? {}) },
     sound: { ...base.sound, ...(s.sound ?? {}) },
     questions: Array.isArray(s.questions) ? s.questions : [],
     audience: Array.isArray(s.audience) ? s.audience : [],
     creditedBy:
       s.creditedBy && typeof s.creditedBy === 'object' ? s.creditedBy : {},
+    announcing: typeof s.announcing === 'boolean' ? s.announcing : false,
     mode: s.mode === 'solo' ? 'solo' : 'audience',
     teams: Array.isArray(s.teams) ? s.teams : [],
     autoAward: typeof s.autoAward === 'boolean' ? s.autoAward : true,

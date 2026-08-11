@@ -38,6 +38,13 @@ export const SPIN_MS = 2200;
 export const BOARD_COMPLETE_MS = 3200;
 
 /**
+ * How long the round-opening screen holds before play begins. Long enough for
+ * the curtains to part, the anchor to introduce the round, and the hall to
+ * settle before the first question appears.
+ */
+export const ROUND_ANNOUNCE_MS = 10000;
+
+/**
  * Make a question live and wipe everything that belonged to the previous one,
  * so a re-run of the same deck always starts from a clean board.
  */
@@ -76,11 +83,13 @@ export function useGameActions() {
   const [pickedTick, bumpPicked] = useState(0);
   const spinTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
     () => () => {
       if (spinTimerRef.current) clearTimeout(spinTimerRef.current);
       if (completeTimerRef.current) clearTimeout(completeTimerRef.current);
+      if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
     },
     []
   );
@@ -399,28 +408,84 @@ export function useGameActions() {
   );
 
   /**
-   * Jump to a round and start it from its first question with a clean board.
-   * This is what the thank-you screen offers after three strikes.
+   * Open a round: show the round-opening screen, then start playing.
+   *
+   * Dropping the hall straight from "thank you" into the next question gives
+   * the anchor nowhere to stand. The announce screen is the beat in between.
+   * Pass `announce: false` to begin immediately.
    */
   const startRound = useCallback(
-    (round: number) => {
+    (round: number, opts: { announce?: boolean } = {}) => {
       if (!state) return;
+      const announce = opts.announce !== false;
       const list = questionsInRound(state, round);
+
+      if (announceTimerRef.current) {
+        clearTimeout(announceTimerRef.current);
+        announceTimerRef.current = null;
+      }
+
       update((d) => {
         d.currentRound = round;
         d.strikes = 0;
-        if (list.length > 0) {
-          loadQuestion(d, list[0].id);
-          d.phase = 'question';
-        } else {
+        if (list.length === 0) {
           d.phase = 'title';
+          d.announcing = false;
+          return;
         }
+        // The question is loaded up front so the board is already primed behind
+        // the announce screen and play starts the instant it clears.
+        loadQuestion(d, list[0].id);
+        d.phase = announce ? 'roundbreak' : 'question';
+        d.announcing = announce;
       });
+
       pickedRef.current.clear();
       bumpPicked((n) => n + 1);
+
+      if (announce && list.length > 0) {
+        announceTimerRef.current = setTimeout(() => {
+          announceTimerRef.current = null;
+          update((d) => {
+            // Only take over if the operator has not moved on in the meantime.
+            if (!d.announcing || d.phase !== 'roundbreak') return;
+            if (d.currentRound !== round) return;
+            d.phase = 'question';
+            d.announcing = false;
+          });
+        }, ROUND_ANNOUNCE_MS);
+      }
     },
     [state, update]
   );
+
+  /** Skip the rest of the round-opening screen and play now. */
+  const beginRoundNow = useCallback(() => {
+    if (announceTimerRef.current) {
+      clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+    }
+    update((d) => {
+      d.announcing = false;
+      d.phase = 'question';
+    });
+  }, [update]);
+
+  /**
+   * Stay on the round-opening screen indefinitely — for when the anchor needs
+   * longer than the countdown allows. Cancels the auto-start; the operator then
+   * begins play by hand.
+   */
+  const holdRound = useCallback(() => {
+    if (announceTimerRef.current) {
+      clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+    }
+    update((d) => {
+      d.announcing = false;
+      d.phase = 'roundbreak';
+    });
+  }, [update]);
 
   const stepRound = useCallback(
     (dir: 1 | -1) => {
@@ -432,13 +497,11 @@ export function useGameActions() {
         idx === -1
           ? rounds[0]
           : rounds[Math.min(rounds.length - 1, Math.max(0, idx + dir))];
-      const list = questionsInRound(state, target);
-      update((d) => {
-        d.currentRound = target;
-        if (list.length > 0) loadQuestion(d, list[0].id);
-      });
+      // Goes through startRound so every route into a round — the Flow panel,
+      // the thank-you screen, the board's corner button — opens the same way.
+      startRound(target);
     },
-    [state, update]
+    [state, startRound]
   );
 
   return {
@@ -471,6 +534,8 @@ export function useGameActions() {
     stepQuestion,
     stepRound,
     startRound,
+    beginRoundNow,
+    holdRound,
   };
 }
 

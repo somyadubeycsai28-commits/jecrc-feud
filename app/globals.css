@@ -1,5 +1,5 @@
 /* ==========================================================================
-   JECRC FEUD — design system
+   JECRC FORTUNE — design system
    One stylesheet, no framework, no external fonts. Everything the projector,
    control panel and admin screens need lives here so the look stays identical
    across all three.
@@ -592,6 +592,291 @@ h3 {
   text-transform: uppercase;
   color: var(--slate);
   font-weight: 800;
+}
+
+/* ==========================================================================
+   Stage curtains — theatrical reveal when a round opens
+   Pure CSS so there is nothing to load. The panels animate off-screen and stay
+   there (animation-fill-mode: forwards), so once open they never block the board.
+   ========================================================================== */
+
+.curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.curtain-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 53%;
+  /* Repeating gradient reads as vertical velvet folds without an image. */
+  background: repeating-linear-gradient(
+    90deg,
+    #4d0a10 0px,
+    #7d141d 22px,
+    #a81e2a 40px,
+    #7d141d 58px,
+    #4d0a10 80px
+  );
+  box-shadow:
+    inset 0 0 140px rgba(0, 0, 0, 0.6),
+    0 0 60px rgba(0, 0, 0, 0.5);
+}
+
+/* Gold rope trim down the leading edge of each panel. */
+.curtain-panel::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: clamp(6px, 0.7vw, 14px);
+  background: linear-gradient(
+    180deg,
+    var(--gold) 0%,
+    var(--gold-dark) 45%,
+    var(--gold) 100%
+  );
+  box-shadow: 0 0 26px var(--gold-glow);
+}
+
+.curtain-left {
+  left: 0;
+  animation: curtain-open-left 2s cubic-bezier(0.66, 0, 0.28, 1) 0.35s both;
+}
+.curtain-left::after {
+  right: 0;
+}
+
+.curtain-right {
+  right: 0;
+  animation: curtain-open-right 2s cubic-bezier(0.66, 0, 0.28, 1) 0.35s both;
+}
+.curtain-right::after {
+  left: 0;
+}
+
+@keyframes curtain-open-left {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-101%);
+  }
+}
+
+@keyframes curtain-open-right {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(101%);
+  }
+}
+
+/* The pelmet across the top lifts away a beat after the panels part. */
+.curtain-valance {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: clamp(46px, 9vh, 120px);
+  background: repeating-linear-gradient(
+    90deg,
+    #4d0a10 0px,
+    #8f1620 26px,
+    #b0202c 46px,
+    #8f1620 66px,
+    #4d0a10 92px
+  );
+  border-bottom: clamp(4px, 0.5vw, 9px) solid var(--gold);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  animation: valance-lift 1.5s cubic-bezier(0.66, 0, 0.28, 1) 1.15s both;
+}
+
+@keyframes valance-lift {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-102%);
+  }
+}
+
+/* ==========================================================================
+   Special round — the student council entrance
+   The screen goes near-black so the callout lands like a spotlight, which is
+   also why the usual navy gradient is painted over rather than tinted.
+   ========================================================================== */
+
+.special-screen {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 5vh 4vw;
+  background: radial-gradient(circle at 50% 45%, #171717 0%, #000 62%);
+  overflow: hidden;
+}
+
+/* Sweeping light bar that crosses the screen once as the round opens. */
+.special-screen::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -60%;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 199, 44, 0.06) 35%,
+    rgba(255, 199, 44, 0.22) 50%,
+    rgba(255, 199, 44, 0.06) 65%,
+    transparent 100%
+  );
+  transform: skewX(-12deg);
+  /* Delayed until the curtains have parted — a sweep behind closed curtains is
+     a wasted effect. Same reason the badge and callout below start late. */
+  animation: special-sweep 2.6s cubic-bezier(0.5, 0, 0.2, 1) 2.2s both;
+  pointer-events: none;
+}
+
+@keyframes special-sweep {
+  from {
+    left: -60%;
+  }
+  to {
+    left: 120%;
+  }
+}
+
+.special-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(10px, 2vh, 26px);
+  max-width: 1400px;
+}
+
+.special-badge {
+  font-family: var(--body);
+  font-size: clamp(11px, 1.2vw, 18px);
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  font-weight: 800;
+  color: var(--gold);
+  border: 2px solid var(--gold);
+  border-radius: 999px;
+  padding: clamp(6px, 1vh, 12px) clamp(18px, 2.4vw, 40px);
+  animation: special-badge-in 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 1.5s both;
+  box-shadow: 0 0 40px rgba(255, 199, 44, 0.28);
+}
+
+@keyframes special-badge-in {
+  from {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The callout is split into words so each can fly in on its own beat. */
+.special-callout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 clamp(12px, 1.6vw, 30px);
+}
+
+.special-callout span {
+  font-family: var(--display);
+  font-size: clamp(38px, 8.5vw, 150px);
+  line-height: 1.02;
+  color: var(--white);
+  text-shadow:
+    0 0 22px rgba(255, 255, 255, 0.35),
+    0 6px 0 rgba(0, 0, 0, 0.6);
+  animation: special-word-in 0.62s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes special-word-in {
+  from {
+    opacity: 0;
+    transform: translateY(52px) rotateX(-70deg);
+    filter: blur(9px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.special-sub {
+  font-family: var(--body);
+  font-weight: 800;
+  font-size: clamp(15px, 2.1vw, 34px);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--mist);
+  animation: special-badge-in 0.7s ease 2.9s both;
+}
+
+.special-count {
+  font-family: var(--display);
+  font-size: clamp(52px, 12vw, 190px);
+  line-height: 1;
+  color: var(--gold);
+  text-shadow: 0 0 60px var(--gold-glow);
+  animation: special-pulse 1s ease-in-out infinite;
+}
+
+@keyframes special-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.82;
+  }
+}
+
+/* The anticlimax at the end of the special round. */
+.punchline {
+  font-family: var(--display);
+  font-size: clamp(34px, 7vw, 120px);
+  line-height: 1.05;
+  color: var(--gold);
+  text-shadow: 0 5px 0 rgba(0, 0, 0, 0.5);
+  animation: punchline-in 0.75s cubic-bezier(0.34, 1.56, 0.64, 1) 0.35s both;
+  text-wrap: balance;
+}
+
+@keyframes punchline-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-4deg);
+  }
+  70% {
+    transform: scale(1.06) rotate(1.5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 /* ==========================================================================

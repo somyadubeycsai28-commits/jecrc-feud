@@ -1,5 +1,5 @@
 /**
- * Core game types for JECRC FEUD.
+ * Core game types for JECRC FORTUNE.
  *
  * Design notes:
  *  - The board total is never stored; it is derived from revealed answers so it
@@ -84,6 +84,25 @@ export type Settings = {
   answersPerQuestion: number;
   /** Cap on members per team. 5 by default; adjustable. */
   maxTeamMembers: number;
+  /**
+   * The one round that gets its own entrance and its own punchline — built for
+   * the student council. All of the wording is editable, because the joke has
+   * to fit the crowd in the room.
+   */
+  special: SpecialRound;
+};
+
+export type SpecialRound = {
+  /** Which round number is the special one. null = no special round. */
+  round: number | null;
+  /** Shown wherever a round is named, in place of "Round 4". */
+  label: string;
+  /** The big line that animates in when the round opens. */
+  callout: string;
+  /** Smaller line under the callout. */
+  subCallout: string;
+  /** The deliberately anticlimactic line when the round ends, win or lose. */
+  endingLine: string;
 };
 
 export type Spotlight = {
@@ -107,6 +126,12 @@ export type GameState = {
   strikes: number;
   spotlight: Spotlight;
   sound: SoundEvent;
+  /**
+   * True while the round-opening screen is counting down. It is what tells the
+   * projector to show a countdown rather than a static "get ready" card, and it
+   * clears itself the moment play begins.
+   */
+  announcing: boolean;
   mode: GameMode;
   /** Solo uses teams[0] only. Team mode will use teams[0] and teams[1]. */
   teams: Team[];
@@ -153,11 +178,18 @@ export function defaultState(): GameState {
     version: 1,
     rev: 0,
     settings: {
-      eventTitle: 'JECRC FEUD',
+      eventTitle: 'JECRC FORTUNE',
       eventSubtitle: '',
-      totalRounds: 3,
+      totalRounds: 5,
       answersPerQuestion: ANSWERS_PER_QUESTION,
       maxTeamMembers: DEFAULT_MAX_TEAM_MEMBERS,
+      special: {
+        round: null,
+        label: 'SPECIAL ROUND',
+        callout: 'YOUR TURN, BLACK T-SHIRTS',
+        subCallout: 'Student Council',
+        endingLine: 'NO REWARDS GUYS',
+      },
     },
     questions: [],
     audience: [],
@@ -168,6 +200,7 @@ export function defaultState(): GameState {
     spotlight: { playerId: null, memberName: null, spinning: false, n: 0 },
     sound: { n: 0, kind: 'ding' },
     creditedBy: {},
+    announcing: false,
     mode: 'audience',
     teams: [],
     autoAward: true,
@@ -260,6 +293,18 @@ export function leaderboard(state: GameState): Player[] {
   return [...state.audience]
     .filter((p) => p.score > 0)
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+}
+
+export function isSpecialRound(state: GameState, round: number): boolean {
+  const s = state.settings.special;
+  return s.round !== null && s.round === round;
+}
+
+/** "SPECIAL ROUND" or "Round 3" — use everywhere a round is named. */
+export function roundLabel(state: GameState, round: number): string {
+  return isSpecialRound(state, round)
+    ? state.settings.special.label || 'SPECIAL ROUND'
+    : `Round ${round}`;
 }
 
 /** Every round that actually has questions, in order. */

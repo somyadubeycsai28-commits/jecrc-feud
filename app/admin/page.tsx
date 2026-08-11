@@ -189,7 +189,7 @@ function coercePlayers(raw: unknown): Player[] {
 /** Rebuilds a complete, sane GameState from whatever was in the backup file. */
 function coerceState(raw: unknown): { next: GameState | null; warnings: string[]; errors: string[] } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { next: null, warnings: [], errors: ['That file is not a JECRC FEUD backup.'] };
+    return { next: null, warnings: [], errors: ['That file is not a JECRC FORTUNE backup.'] };
   }
   const p = raw as Partial<GameState>;
   if (!Array.isArray(p.questions) && !Array.isArray(p.audience)) {
@@ -400,7 +400,7 @@ export default function AdminPage() {
       return;
     }
 
-    // A Feud board always reads highest first; blanks sink to the bottom.
+    // A survey board always reads highest first; blanks sink to the bottom.
     const answers = [
       ...filled.sort((x, y) => y.points - x.points),
       ...built.filter((a) => a.text === ''),
@@ -782,7 +782,7 @@ export default function AdminPage() {
   /* ---------------- settings & backup ---------------- */
 
   function exportBackup(): void {
-    downloadFile('jecrc-feud-backup.json', JSON.stringify(state, null, 2), 'application/json');
+    downloadFile('jecrc-fortune-backup.json', JSON.stringify(state, null, 2), 'application/json');
     setSettingsReport(report('Backup downloaded. Keep it somewhere safe.'));
   }
 
@@ -791,7 +791,7 @@ export default function AdminPage() {
       setSettingsReport(fail('There are no questions to export yet.'));
       return;
     }
-    downloadFile('jecrc-feud-questions.csv', questionsToCsv(questions), 'text/csv');
+    downloadFile('jecrc-fortune-questions.csv', questionsToCsv(questions), 'text/csv');
     setSettingsReport(report('Questions exported as CSV.'));
   }
 
@@ -1379,7 +1379,7 @@ export default function AdminPage() {
                       d.settings.eventTitle = v;
                     });
                   }}
-                  placeholder="JECRC FEUD"
+                  placeholder="JECRC FORTUNE"
                 />
               </label>
 
@@ -1423,6 +1423,114 @@ export default function AdminPage() {
                 These write through the moment you type them. The round count only controls the dropdown and
                 the round buttons &mdash; questions already saved to a higher round keep their round number.
               </div>
+            </div>
+
+            {/* --- SPECIAL ROUND --- */}
+            <div className="panel">
+              <div className="panel-title">
+                <span>Special round</span>
+                <span
+                  className={
+                    state.settings.special.round === null ? 'tag' : 'tag tag-ok'
+                  }
+                >
+                  {state.settings.special.round === null
+                    ? 'off'
+                    : `Round ${state.settings.special.round}`}
+                </span>
+              </div>
+
+              <p className="hint" style={{ marginBottom: 12 }}>
+                One round can get its own entrance &mdash; the projector blacks out, a
+                light sweeps across and the callout lands word by word &mdash; and its
+                own ending line, shown whether they win or lose.
+              </p>
+
+              <label className="field" style={{ maxWidth: 260 }}>
+                <span>Which round is special?</span>
+                <select
+                  className="select"
+                  value={state.settings.special.round ?? ''}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    update((d) => {
+                      d.settings.special.round = v === '' ? null : Number(v);
+                    });
+                  }}
+                >
+                  <option value="">No special round</option>
+                  {Array.from({ length: roundCount }, (_, i) => i + 1).map((r) => (
+                    <option key={`sp-${r}`} value={r}>
+                      Round {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field">
+                <span>Name shown in place of &ldquo;Round N&rdquo;</span>
+                <input
+                  className="input"
+                  value={state.settings.special.label}
+                  placeholder="SPECIAL ROUND"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    update((d) => {
+                      d.settings.special.label = v;
+                    });
+                  }}
+                />
+              </label>
+
+              <label className="field">
+                <span>Big callout (animates in word by word)</span>
+                <input
+                  className="input"
+                  value={state.settings.special.callout}
+                  placeholder="YOUR TURN, BLACK T-SHIRTS"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    update((d) => {
+                      d.settings.special.callout = v;
+                    });
+                  }}
+                />
+              </label>
+
+              <label className="field">
+                <span>Smaller line underneath</span>
+                <input
+                  className="input"
+                  value={state.settings.special.subCallout}
+                  placeholder="Student Council"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    update((d) => {
+                      d.settings.special.subCallout = v;
+                    });
+                  }}
+                />
+              </label>
+
+              <label className="field">
+                <span>Ending line (win or lose)</span>
+                <input
+                  className="input"
+                  value={state.settings.special.endingLine}
+                  placeholder="NO REWARDS GUYS"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    update((d) => {
+                      d.settings.special.endingLine = v;
+                    });
+                  }}
+                />
+              </label>
+
+              <p className="hint">
+                Keep the callout to a few short words &mdash; each one flies in
+                separately, and a long sentence loses the punch.
+              </p>
             </div>
           </div>
 

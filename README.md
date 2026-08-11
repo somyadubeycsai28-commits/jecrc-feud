@@ -1,6 +1,6 @@
-# JECRC FEUD
+# JECRC FORTUNE
 
-A Family Feud style survey game built for a college event.
+A survey board game for college events, in the style of Family Feud.
 
 - **8 hidden answers** per question, flipped one at a time on the projector
 - **Two modes**, chosen on the control panel:
@@ -86,7 +86,7 @@ Shortcuts are ignored while you are typing in a text box.
 Three ways, all on `/admin`. Use whichever is fastest for you.
 
 ### 1. Type them in
-Use the form. Question text, round, then 8 answers with points. Answers are automatically sorted highest-points-first when you save, the way a real Feud board reads.
+Use the form. Question text, round, then 8 answers with points. Answers are automatically sorted highest-points-first when you save, the way a real survey board reads.
 
 ### 2. Paste a block
 

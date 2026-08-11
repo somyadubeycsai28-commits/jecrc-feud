@@ -25,20 +25,14 @@ import {
   DEFAULT_MAX_TEAM_MEMBERS,
   MAX_STRIKES,
   activeRounds,
-  addScore,
   boardTotal,
-  clearQuestionBoard,
-  creditTargetId,
-  currentQuestion,
-  makeTeam,
-  soloTeam,
   isBoardComplete,
   leaderboard,
+  makeTeam,
   playerById,
   questionsInRound,
-  type Answer,
+  roundLabel,
   type GameMode,
-  type GameState,
   type Phase,
 } from '@/lib/types';
 
@@ -67,8 +61,6 @@ export default function ControlPage() {
     spinPoolSize,
     playedCount,
     pickedRef,
-    revealSlot,
-    hideSlot,
     toggleSlot,
     revealAll,
     hideAll,
@@ -85,6 +77,8 @@ export default function ControlPage() {
     stepQuestion,
     stepRound,
     startRound,
+    beginRoundNow,
+    holdRound,
   } = actions;
 
   /** Raw text of a score box while it is being typed, so backspace works. */
@@ -299,7 +293,7 @@ export default function ControlPage() {
     <div className="app-head">
       <div className="app-title">
         CONTROL
-        <small>JECRC Feud &middot; operator panel</small>
+        <small>JECRC Fortune &middot; operator panel</small>
       </div>
       <div className="nav-links">
         <Link className="btn btn-ghost btn-sm" href="/board" target="_blank">
@@ -385,7 +379,10 @@ export default function ControlPage() {
           {state.phase === 'title' && 'The title screen'}
           {state.phase === 'question' &&
             (q ? `Question ${posIdx >= 0 ? posIdx + 1 : '?'} — the board` : 'The board (no question loaded)')}
-          {state.phase === 'roundbreak' && `Round ${state.currentRound} break screen`}
+          {state.phase === 'roundbreak' &&
+            (state.announcing
+              ? `${roundLabel(state, state.currentRound).toUpperCase()} countdown — play starts in a moment`
+              : `${roundLabel(state, state.currentRound)} break screen`)}
           {state.phase === 'thanks' && 'THANK YOU FOR PLAYING — three strikes'}
           {state.phase === 'leaderboard' && 'The leaderboard'}
           {state.phase === 'winner' && 'The winner screen'}
@@ -398,6 +395,31 @@ export default function ControlPage() {
           </span>
         )}
       </div>
+
+      {/* The round-opening screen is counting down on the projector. */}
+      {state.announcing && state.phase === 'roundbreak' && (
+        <div className="panel" style={{ marginBottom: 16, borderColor: 'var(--gold)' }}>
+          <div className="panel-title">
+            <span>{roundLabel(state, state.currentRound)} is about to start</span>
+            <span className="tag tag-ok">Countdown on the projector</span>
+          </div>
+          <p className="hint" style={{ marginBottom: 12 }}>
+            Play begins on its own. Introduce the round now, or skip straight in.
+          </p>
+          <div className="row">
+            <button type="button" className="btn btn-gold" onClick={beginRoundNow}>
+              Start playing now
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={holdRound}
+            >
+              Hold on this screen
+            </button>
+          </div>
+        </div>
+      )}
 
       {/*
         Three strikes ended the round. The hall is looking at THANK YOU FOR
@@ -423,7 +445,7 @@ export default function ControlPage() {
                 className="btn btn-gold btn-lg"
                 onClick={() => startRound(nextRoundNum)}
               >
-                NEXT ROUND &rarr; Round {nextRoundNum}
+                NEXT ROUND &rarr; {roundLabel(state, nextRoundNum)}
               </button>
             ) : (
               <button
@@ -448,7 +470,9 @@ export default function ControlPage() {
                 className={`btn ${r === state.currentRound ? 'btn-ghost' : 'btn-gold'}`}
                 onClick={() => startRound(r)}
               >
-                {r === state.currentRound ? `Replay Round ${r}` : `Start Round ${r}`}
+                {r === state.currentRound
+                  ? `Replay ${roundLabel(state, r)}`
+                  : `Start ${roundLabel(state, r)}`}
               </button>
             ))}
           </div>
