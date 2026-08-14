@@ -90,7 +90,7 @@ Three ways, all on `/admin`. Use whichever is fastest for you.
 ### 1. Type them in
 Use the form. Question text, round, then 8 answers with points. Answers are automatically sorted highest-points-first when you save, the way a real survey board reads.
 
-Once they are in the list, **drag a question onto another one in the same round** to swap the two. The ↑ / ↓ buttons do the same thing one step at a time. A question only changes round through **Edit**, never by being dragged.
+Once they are in the list, the **↑ / ↓ buttons** on the left of each row set the order questions are played in. Push a question past the end of its round and it crosses into the next round, so anything can reach anywhere — the arrows only go dead at the very top and bottom of the whole list.
 
 ### 2. Paste a block
 

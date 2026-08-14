@@ -15,8 +15,7 @@
  */
 
 import Link from 'next/link';
-// Aliased because React's DragEvent would otherwise be shadowed by the DOM one.
-import { useRef, useState, type ChangeEvent, type DragEvent as ReactDragEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { hardReset, useGame, useStorageHealth } from '@/lib/store';
 import {
   downloadFile,
@@ -31,7 +30,7 @@ import {
   defaultState,
   emptyAnswer,
   makeId,
-  swapQuestions,
+  nudgeQuestion,
   type Answer,
   type GameState,
   type Phase,
@@ -327,10 +326,6 @@ export default function AdminPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formReport, setFormReport] = useState<Report | null>(null);
 
-  // Drag-to-swap. `dragId` is the question in hand, `overId` the one it is
-  // hovering over and would trade places with.
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [overId, setOverId] = useState<string | null>(null);
 
   // Bulk paste
   const [bulkText, setBulkText] = useState('');
@@ -491,62 +486,14 @@ export default function AdminPage() {
     setFormReport(report('Question deleted.'));
   }
 
-  /** Swaps with the neighbouring question inside the same round. */
+  /**
+   * One step up or down the running order, crossing into the next round when it
+   * runs out of room in this one.
+   */
   function moveQuestion(id: string, dir: -1 | 1): void {
     update((d) => {
-      const idx = d.questions.findIndex((q) => q.id === id);
-      if (idx < 0) return;
-      const round = d.questions[idx].round;
-      const sameRound = d.questions
-        .map((q, i) => ({ id: q.id, round: q.round, i }))
-        .filter((x) => x.round === round);
-      const pos = sameRound.findIndex((x) => x.id === id);
-      const target = sameRound[pos + dir];
-      if (!target) return;
-      const held = d.questions[idx];
-      d.questions[idx] = d.questions[target.i];
-      d.questions[target.i] = held;
+      nudgeQuestion(d.questions, id, dir);
     });
-  }
-
-  /* ---------------- drag to swap ---------------- */
-
-  /**
-   * Drag swaps two questions inside one round — the same move the arrows make,
-   * just over any distance instead of one step.
-   *
-   * A question never changes round by being dragged. Rounds are the running
-   * order of the show, and silently moving a question into a different one is
-   * not something a drag should be able to do by accident.
-   */
-  function onRowDragOver(e: ReactDragEvent<HTMLDivElement>, q: Question): void {
-    if (!dragId) return;
-    const dragged = questions.find((x) => x.id === dragId);
-    const ok = Boolean(dragged) && dragged!.round === q.round && dragId !== q.id;
-    if (!ok) {
-      e.dataTransfer.dropEffect = 'none';
-      // Only clear when it is actually ours, or we fight the row we are over.
-      if (overId !== null) setOverId(null);
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    // dragover fires continuously; re-rendering the whole page on every event
-    // is what made the drag feel like it was sticking.
-    if (overId !== q.id) setOverId(q.id);
-  }
-
-  function onRowDrop(e: ReactDragEvent<HTMLDivElement>, q: Question): void {
-    e.preventDefault();
-    if (dragId && dragId !== q.id) {
-      update((d) => swapQuestions(d.questions, dragId, q.id));
-    }
-    clearDrag();
-  }
-
-  function clearDrag(): void {
-    setDragId(null);
-    setOverId(null);
   }
 
   function deleteAllQuestions(): void {
@@ -1205,9 +1152,9 @@ export default function AdminPage() {
 
                 {questions.length > 0 ? (
                   <p className="hint" style={{ marginBottom: 10 }}>
-                    Drag a question onto another one in the same round to swap the two. The
-                    arrows do the same thing one step at a time. Use Edit to change a
-                    question&rsquo;s round.
+                    Use the &uarr; and &darr; buttons to set the order questions are played
+                    in. Push one past the end of its round and it crosses into the next
+                    round, so anything can reach anywhere.
                   </p>
                 ) : null}
 
@@ -1238,31 +1185,50 @@ export default function AdminPage() {
                             return (
                               <div
                                 key={q.id}
-                                className={
-                                  'q-row' +
-                                  (editingId === q.id ? ' is-active' : '') +
-                                  (dragId === q.id ? ' is-dragging' : '') +
-                                  (overId === q.id ? ' is-swap-target' : '')
-                                }
-                                draggable
-                                onDragStart={(e) => {
-                                  setDragId(q.id);
-                                  e.dataTransfer.effectAllowed = 'move';
-                                  // Firefox refuses to start a drag without payload.
-                                  e.dataTransfer.setData('text/plain', q.id);
-                                }}
-                                onDragEnd={clearDrag}
-                                onDragOver={(e) => onRowDragOver(e, q)}
-                                onDrop={(e) => onRowDrop(e, q)}
+                                className={`q-row${editingId === q.id ? ' is-active' : ''}`}
                               >
+                                {/*
+                                  The order controls sit on the left, stacked and
+                                  away from Edit / Duplicate / Delete. Buried in
+                                  that row they read as minor, and the running
+                                  order of the show is not a minor thing.
+                                */}
                                 <div className="q-handle">
-                                  <span
-                                    className="q-grip"
-                                    aria-hidden="true"
-                                    title="Drag onto another question in this round to swap them"
-                                  >
-                                    &#8942;&#8942;
-                                  </span>
+                                  <div className="q-move">
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm q-move-btn"
+                                      title={
+                                        i === 0
+                                          ? `Move up into Round ${usedRounds[usedRounds.indexOf(r) - 1]}`
+                                          : 'Move up'
+                                      }
+                                      aria-label={`Move "${q.text.slice(0, 30)}" up`}
+                                      // Dead only at the very top of the whole
+                                      // list; at a round's edge it crosses over.
+                                      disabled={i === 0 && r === usedRounds[0]}
+                                      onClick={() => moveQuestion(q.id, -1)}
+                                    >
+                                      &uarr;
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm q-move-btn"
+                                      title={
+                                        i === list.length - 1
+                                          ? `Move down into Round ${usedRounds[usedRounds.indexOf(r) + 1]}`
+                                          : 'Move down'
+                                      }
+                                      aria-label={`Move "${q.text.slice(0, 30)}" down`}
+                                      disabled={
+                                        i === list.length - 1 &&
+                                        r === usedRounds[usedRounds.length - 1]
+                                      }
+                                      onClick={() => moveQuestion(q.id, 1)}
+                                    >
+                                      &darr;
+                                    </button>
+                                  </div>
                                   <span className="q-badge">R{q.round}</span>
                                 </div>
 
@@ -1296,26 +1262,6 @@ export default function AdminPage() {
                                     onClick={() => duplicateQuestion(q.id)}
                                   >
                                     Duplicate
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    title="Move up"
-                                    aria-label={`Move "${q.text.slice(0, 30)}" up`}
-                                    disabled={i === 0}
-                                    onClick={() => moveQuestion(q.id, -1)}
-                                  >
-                                    &uarr;
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-ghost btn-sm"
-                                    title="Move down"
-                                    aria-label={`Move "${q.text.slice(0, 30)}" down`}
-                                    disabled={i === list.length - 1}
-                                    onClick={() => moveQuestion(q.id, 1)}
-                                  >
-                                    &darr;
                                   </button>
                                   <button
                                     type="button"

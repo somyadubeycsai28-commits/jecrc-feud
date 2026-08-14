@@ -10,7 +10,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { swapQuestions, type Question } from '../lib/types.ts';
+import { nudgeQuestion, swapQuestions, type Question } from '../lib/types.ts';
 
 /** Minimal questions — only id and round matter to the swap. */
 function make(spec: [string, number][]): Question[] {
@@ -84,5 +84,88 @@ test('a swap is its own undo', () => {
   const before = shape(qs);
   swapQuestions(qs, 'a', 'c');
   swapQuestions(qs, 'a', 'c');
+  assert.equal(shape(qs), before);
+});
+
+/* ------------------------------------------------------------------ */
+/* The up / down buttons                                               */
+/* ------------------------------------------------------------------ */
+
+test('up swaps with the question above it in the same round', () => {
+  const qs = make([['a', 1], ['b', 1], ['c', 1]]);
+  assert.equal(nudgeQuestion(qs, 'c', -1), true);
+  assert.equal(shape(qs), 'a1 c1 b1');
+});
+
+test('down swaps with the question below it in the same round', () => {
+  const qs = make([['a', 1], ['b', 1]]);
+  assert.equal(nudgeQuestion(qs, 'a', 1), true);
+  assert.equal(shape(qs), 'b1 a1');
+});
+
+test('up from the top of a round lands at the end of the round above', () => {
+  const qs = make([['a', 1], ['b', 2], ['c', 2]]);
+  assert.equal(nudgeQuestion(qs, 'b', -1), true);
+  assert.equal(shape(qs), 'a1 b1 c2');
+});
+
+test('down from the bottom of a round lands at the start of the round below', () => {
+  const qs = make([['a', 1], ['b', 1], ['c', 2]]);
+  assert.equal(nudgeQuestion(qs, 'b', 1), true);
+  assert.equal(shape(qs), 'a1 b2 c2');
+});
+
+test('a round holding one question has both arrows live', () => {
+  const qs = make([['a', 1], ['b', 2], ['c', 3]]);
+  assert.equal(nudgeQuestion(qs, 'b', -1), true);
+  assert.equal(shape(qs), 'a1 b1 c3');
+  assert.equal(nudgeQuestion(qs, 'b', 1), true);
+  assert.equal(shape(qs), 'a1 b3 c3');
+});
+
+test('the very first question cannot go up', () => {
+  const qs = make([['a', 1], ['b', 1]]);
+  assert.equal(nudgeQuestion(qs, 'a', -1), false);
+  assert.equal(shape(qs), 'a1 b1');
+});
+
+test('the very last question cannot go down', () => {
+  const qs = make([['a', 1], ['b', 2]]);
+  assert.equal(nudgeQuestion(qs, 'b', 1), false);
+  assert.equal(shape(qs), 'a1 b2');
+});
+
+test('the only question in the list cannot move either way', () => {
+  const qs = make([['a', 1]]);
+  assert.equal(nudgeQuestion(qs, 'a', -1), false);
+  assert.equal(nudgeQuestion(qs, 'a', 1), false);
+  assert.equal(shape(qs), 'a1');
+});
+
+test('crossing a round skips over gaps in the round numbers', () => {
+  const qs = make([['a', 1], ['b', 5]]);
+  assert.equal(nudgeQuestion(qs, 'b', -1), true);
+  assert.equal(shape(qs), 'a1 b1');
+});
+
+test('an unknown id is ignored', () => {
+  const qs = make([['a', 1], ['b', 1]]);
+  assert.equal(nudgeQuestion(qs, 'nope', 1), false);
+  assert.equal(shape(qs), 'a1 b1');
+});
+
+test('a question is never lost by being nudged repeatedly', () => {
+  const qs = make([['a', 1], ['b', 2], ['c', 3]]);
+  for (let n = 0; n < 12; n += 1) nudgeQuestion(qs, 'a', 1);
+  for (let n = 0; n < 12; n += 1) nudgeQuestion(qs, 'a', -1);
+  assert.equal(qs.length, 3);
+  assert.equal(qs.filter((q) => q.id === 'a').length, 1);
+});
+
+test('down then up returns a question to where it started', () => {
+  const qs = make([['a', 1], ['b', 1], ['c', 2]]);
+  const before = shape(qs);
+  nudgeQuestion(qs, 'b', 1);
+  nudgeQuestion(qs, 'b', -1);
   assert.equal(shape(qs), before);
 });

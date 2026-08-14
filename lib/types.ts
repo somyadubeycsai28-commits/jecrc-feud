@@ -311,6 +311,63 @@ export function swapQuestions(questions: Question[], aId: string, bId: string): 
   questions[j] = held;
 }
 
+/**
+ * Moves a question one place in the running order.
+ *
+ * Inside a round it trades places with its neighbour. At the edge of a round it
+ * steps into the round next door — up lands at the end of the round above, down
+ * at the start of the round below. That is what keeps the arrows alive: a round
+ * holding a single question would otherwise have both of its arrows dead, which
+ * looks like the controls are broken rather than at a boundary.
+ *
+ * Returns false when there was genuinely nowhere to go, i.e. the question is
+ * already first or last in the whole show.
+ */
+export function nudgeQuestion(questions: Question[], id: string, dir: -1 | 1): boolean {
+  const i = questions.findIndex((q) => q.id === id);
+  if (i < 0) return false;
+  const round = questions[i].round;
+
+  const sameRound = questions.filter((q) => q.round === round);
+  const neighbour = sameRound[sameRound.findIndex((q) => q.id === id) + dir];
+  if (neighbour) {
+    swapQuestions(questions, id, neighbour.id);
+    return true;
+  }
+
+  // Read the rounds before the move, while this question still counts towards
+  // them — otherwise a round holding only this one vanishes mid-calculation.
+  const rounds = [...new Set(questions.map((q) => q.round))].sort((a, b) => a - b);
+  const target = rounds[rounds.indexOf(round) + dir];
+  if (target === undefined) return false;
+
+  const [held] = questions.splice(i, 1);
+  held.round = target;
+
+  let at: number;
+  if (dir === -1) {
+    // Last place in the round above.
+    at = questions.length;
+    for (let k = questions.length - 1; k >= 0; k -= 1) {
+      if (questions[k].round === target) {
+        at = k + 1;
+        break;
+      }
+    }
+  } else {
+    // First place in the round below.
+    at = questions.length;
+    for (let k = 0; k < questions.length; k += 1) {
+      if (questions[k].round === target) {
+        at = k;
+        break;
+      }
+    }
+  }
+  questions.splice(at, 0, held);
+  return true;
+}
+
 export function isSpecialRound(state: GameState, round: number): boolean {
   const s = state.settings.special;
   return s.round !== null && s.round === round;
