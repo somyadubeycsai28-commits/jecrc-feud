@@ -293,7 +293,7 @@ export default function ControlPage() {
     <div className="app-head">
       <div className="app-title">
         CONTROL
-        <small>JECRC Fortune &middot; operator panel</small>
+        <small>JECRC Frenzy &middot; operator panel</small>
       </div>
       <div className="nav-links">
         <Link className="btn btn-ghost btn-sm" href="/board" target="_blank">

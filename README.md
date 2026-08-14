@@ -1,4 +1,4 @@
-# JECRC FORTUNE
+# JECRC FRENZY
 
 A survey board game for college events, in the style of Family Feud.
 

@@ -189,7 +189,7 @@ function coercePlayers(raw: unknown): Player[] {
 /** Rebuilds a complete, sane GameState from whatever was in the backup file. */
 function coerceState(raw: unknown): { next: GameState | null; warnings: string[]; errors: string[] } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { next: null, warnings: [], errors: ['That file is not a JECRC FORTUNE backup.'] };
+    return { next: null, warnings: [], errors: ['That file is not a JECRC FRENZY backup.'] };
   }
   const p = raw as Partial<GameState>;
   if (!Array.isArray(p.questions) && !Array.isArray(p.audience)) {
@@ -782,7 +782,7 @@ export default function AdminPage() {
   /* ---------------- settings & backup ---------------- */
 
   function exportBackup(): void {
-    downloadFile('jecrc-fortune-backup.json', JSON.stringify(state, null, 2), 'application/json');
+    downloadFile('jecrc-frenzy-backup.json', JSON.stringify(state, null, 2), 'application/json');
     setSettingsReport(report('Backup downloaded. Keep it somewhere safe.'));
   }
 
@@ -791,7 +791,7 @@ export default function AdminPage() {
       setSettingsReport(fail('There are no questions to export yet.'));
       return;
     }
-    downloadFile('jecrc-fortune-questions.csv', questionsToCsv(questions), 'text/csv');
+    downloadFile('jecrc-frenzy-questions.csv', questionsToCsv(questions), 'text/csv');
     setSettingsReport(report('Questions exported as CSV.'));
   }
 
@@ -1379,7 +1379,7 @@ export default function AdminPage() {
                       d.settings.eventTitle = v;
                     });
                   }}
-                  placeholder="JECRC FORTUNE"
+                  placeholder="JECRC FRENZY"
                 />
               </label>
 

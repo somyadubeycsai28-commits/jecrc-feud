@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'JECRC Fortune',
+  title: 'JECRC Frenzy',
   description: 'Survey board game for college events.',
 };
 

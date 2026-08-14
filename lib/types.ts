@@ -1,5 +1,5 @@
 /**
- * Core game types for JECRC FORTUNE.
+ * Core game types for JECRC FRENZY.
  *
  * Design notes:
  *  - The board total is never stored; it is derived from revealed answers so it
@@ -178,7 +178,7 @@ export function defaultState(): GameState {
     version: 1,
     rev: 0,
     settings: {
-      eventTitle: 'JECRC FORTUNE',
+      eventTitle: 'JECRC FRENZY',
       eventSubtitle: '',
       totalRounds: 5,
       answersPerQuestion: ANSWERS_PER_QUESTION,

@@ -18,7 +18,7 @@ import { defaultState, type GameState, type SoundKind } from './types';
 /**
  * DO NOT RENAME THESE.
  *
- * The app was renamed to JECRC FORTUNE, but these keys deliberately keep the
+ * The app was renamed to JECRC FRENZY, but these keys deliberately keep the
  * old name. They are the address of the operator's saved questions and audience
  * list in this browser — changing them silently orphans everything already
  * entered, which would be discovered on event night. They are internal and

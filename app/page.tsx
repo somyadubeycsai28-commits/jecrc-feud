@@ -9,7 +9,7 @@ export default function Home() {
     <main className="center-screen">
       <div className="center-inner">
         <p className="kicker">Survey Game · College Edition</p>
-        <h1 className="mega-title">JECRC FORTUNE</h1>
+        <h1 className="mega-title">JECRC FRENZY</h1>
 
         <div className="home-grid" style={{ marginTop: '2vh' }}>
           <Link href="/admin" className="home-card">
