@@ -38,8 +38,11 @@ export type Phase =
   | 'roundbreak'
   /** Reached automatically on the third strike. */
   | 'thanks'
-  | 'leaderboard'
-  | 'winner';
+  /**
+   * The end of the show: the projector goes to plain black and stays there.
+   * Escape is the way out, from either window.
+   */
+  | 'blackout';
 
 /**
  * How a round is played.
@@ -289,10 +292,23 @@ export function playerById(state: GameState, id: string | null): Player | null {
   return state.audience.find((p) => p.id === id) ?? null;
 }
 
-export function leaderboard(state: GameState): Player[] {
-  return [...state.audience]
-    .filter((p) => p.score > 0)
-    .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+/**
+ * Trades the places of two questions.
+ *
+ * A swap keeps every round exactly the size it was, which is why it is the only
+ * move drag makes: no question can wander into another round, and no round can
+ * quietly gain or lose one. Questions in different rounds are refused for that
+ * reason, not because the array could not take it.
+ */
+export function swapQuestions(questions: Question[], aId: string, bId: string): void {
+  if (aId === bId) return;
+  const i = questions.findIndex((q) => q.id === aId);
+  const j = questions.findIndex((q) => q.id === bId);
+  if (i < 0 || j < 0) return;
+  if (questions[i].round !== questions[j].round) return;
+  const held = questions[i];
+  questions[i] = questions[j];
+  questions[j] = held;
 }
 
 export function isSpecialRound(state: GameState, round: number): boolean {

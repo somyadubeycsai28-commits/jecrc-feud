@@ -27,7 +27,6 @@ import {
   activeRounds,
   boardTotal,
   isBoardComplete,
-  leaderboard,
   makeTeam,
   playerById,
   questionsInRound,
@@ -41,8 +40,7 @@ const PHASES: { id: Phase; label: string }[] = [
   { id: 'question', label: 'Question' },
   { id: 'roundbreak', label: 'Round break' },
   { id: 'thanks', label: 'Thank you' },
-  { id: 'leaderboard', label: 'Leaderboard' },
-  { id: 'winner', label: 'Winner' },
+  { id: 'blackout', label: 'Black screen' },
 ];
 
 const STRIKE_SLOTS = Array.from({ length: MAX_STRIKES }, (_, i) => `strike-${i}`);
@@ -54,7 +52,6 @@ export default function ControlPage() {
   const {
     state,
     update,
-    fire,
     q,
     isSolo,
     team,
@@ -164,32 +161,20 @@ export default function ControlPage() {
     });
   }
 
-  function crownWinner(): void {
-    if (!state) return;
-    // One irreversible click sitting next to "Show leaderboard" was too easy to
-    // hit by accident, and the hall cannot un-see the champion.
-    // Solo crowns the team; audience mode crowns the top individual.
-    const champion = isSolo
-      ? team && team.score > 0
-        ? { name: team.name, score: team.score }
-        : null
-      : leaderboard(state)[0] ?? null;
-    if (!champion) {
-      window.alert(
-        isSolo
-          ? 'The team has not scored yet — there is no winner to crown.'
-          : 'Nobody has scored yet — there is no winner to crown.'
-      );
-      return;
-    }
+  /**
+   * End the show: the projector goes to plain black and stays there.
+   *
+   * Confirmed rather than instant, because the hall sees it the moment it is
+   * clicked and hitting it mid-round would kill a live board. Escape on either
+   * window brings the title card back, so it is recoverable either way.
+   */
+  function goBlack(): void {
+    if (!state || state.phase === 'blackout') return;
     const ok = window.confirm(
-      `Crown ${champion.name} with ${champion.score} points and end the game?\n\nThe whole hall will see this.`
+      'Black out the projector and end the show?\n\nPress Escape on either window to bring it back.'
     );
     if (!ok) return;
-    update((d) => {
-      d.phase = 'winner';
-    });
-    fire('fanfare');
+    setPhase('blackout');
   }
 
   /* ---------------------------------------------------------------- */
@@ -384,8 +369,7 @@ export default function ControlPage() {
               ? `${roundLabel(state, state.currentRound).toUpperCase()} countdown — play starts in a moment`
               : `${roundLabel(state, state.currentRound)} break screen`)}
           {state.phase === 'thanks' && 'THANK YOU FOR PLAYING — three strikes'}
-          {state.phase === 'leaderboard' && 'The leaderboard'}
-          {state.phase === 'winner' && 'The winner screen'}
+          {state.phase === 'blackout' && 'Black — the show is over (Esc to bring it back)'}
         </b>
         {state.phase === 'title' && (
           <span className="spacer" style={{ minWidth: 8 }}>
@@ -451,9 +435,9 @@ export default function ControlPage() {
               <button
                 type="button"
                 className="btn btn-gold btn-lg"
-                onClick={() => setPhase('leaderboard')}
+                onClick={goBlack}
               >
-                THAT WAS THE LAST ROUND &rarr; Leaderboard
+                THAT WAS THE LAST ROUND &rarr; Black screen
               </button>
             )}
           </div>
@@ -490,15 +474,8 @@ export default function ControlPage() {
                 ? 'Back to the question (clears strikes)'
                 : 'Back to the board'}
             </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setPhase('leaderboard')}
-            >
-              Show leaderboard
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={crownWinner}>
-              Crown winner
+            <button type="button" className="btn btn-ghost btn-sm" onClick={goBlack}>
+              Black screen
             </button>
           </div>
         </div>
@@ -1079,16 +1056,19 @@ export default function ControlPage() {
             </div>
 
             <div className="row" style={{ marginTop: 14 }}>
-              <button
-                type="button"
-                className="btn btn-blue btn-sm"
-                onClick={() => setPhase('leaderboard')}
-              >
-                Show leaderboard
-              </button>
-              <button type="button" className="btn btn-gold btn-sm" onClick={crownWinner}>
-                Crown winner
-              </button>
+              {state.phase === 'blackout' ? (
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={() => setPhase('title')}
+                >
+                  Leave the black screen (Esc)
+                </button>
+              ) : (
+                <button type="button" className="btn btn-gold btn-sm" onClick={goBlack}>
+                  Black screen &mdash; end the show
+                </button>
+              )}
             </div>
           </div>
 
@@ -1196,7 +1176,10 @@ export default function ControlPage() {
             <span className="kbd">R</span> reveal all
           </span>
           <span className="hint">
-            <span className="kbd">L</span> leaderboard
+            <span className="kbd">B</span> black screen
+          </span>
+          <span className="hint">
+            <span className="kbd">Esc</span> leave the black screen
           </span>
         </div>
       </div>

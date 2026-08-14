@@ -15,7 +15,8 @@
  */
 
 import Link from 'next/link';
-import { useRef, useState, type ChangeEvent } from 'react';
+// Aliased because React's DragEvent would otherwise be shadowed by the DOM one.
+import { useRef, useState, type ChangeEvent, type DragEvent as ReactDragEvent } from 'react';
 import { hardReset, useGame, useStorageHealth } from '@/lib/store';
 import {
   downloadFile,
@@ -30,6 +31,7 @@ import {
   defaultState,
   emptyAnswer,
   makeId,
+  swapQuestions,
   type Answer,
   type GameState,
   type Phase,
@@ -51,7 +53,7 @@ type DraftAnswer = { id: string; text: string; points: string; revealed: boolean
 
 type FileMode = 'add' | 'replace';
 
-const PHASES: Phase[] = ['title', 'question', 'roundbreak', 'leaderboard', 'winner'];
+const PHASES: Phase[] = ['title', 'question', 'roundbreak', 'thanks', 'blackout'];
 
 /* ------------------------------------------------------------------ */
 /* Small pure helpers                                                  */
@@ -325,6 +327,11 @@ export default function AdminPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formReport, setFormReport] = useState<Report | null>(null);
 
+  // Drag-to-swap. `dragId` is the question in hand, `overId` the one it is
+  // hovering over and would trade places with.
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [overId, setOverId] = useState<string | null>(null);
+
   // Bulk paste
   const [bulkText, setBulkText] = useState('');
   const [bulkReport, setBulkReport] = useState<Report | null>(null);
@@ -500,6 +507,46 @@ export default function AdminPage() {
       d.questions[idx] = d.questions[target.i];
       d.questions[target.i] = held;
     });
+  }
+
+  /* ---------------- drag to swap ---------------- */
+
+  /**
+   * Drag swaps two questions inside one round — the same move the arrows make,
+   * just over any distance instead of one step.
+   *
+   * A question never changes round by being dragged. Rounds are the running
+   * order of the show, and silently moving a question into a different one is
+   * not something a drag should be able to do by accident.
+   */
+  function onRowDragOver(e: ReactDragEvent<HTMLDivElement>, q: Question): void {
+    if (!dragId) return;
+    const dragged = questions.find((x) => x.id === dragId);
+    const ok = Boolean(dragged) && dragged!.round === q.round && dragId !== q.id;
+    if (!ok) {
+      e.dataTransfer.dropEffect = 'none';
+      // Only clear when it is actually ours, or we fight the row we are over.
+      if (overId !== null) setOverId(null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    // dragover fires continuously; re-rendering the whole page on every event
+    // is what made the drag feel like it was sticking.
+    if (overId !== q.id) setOverId(q.id);
+  }
+
+  function onRowDrop(e: ReactDragEvent<HTMLDivElement>, q: Question): void {
+    e.preventDefault();
+    if (dragId && dragId !== q.id) {
+      update((d) => swapQuestions(d.questions, dragId, q.id));
+    }
+    clearDrag();
+  }
+
+  function clearDrag(): void {
+    setDragId(null);
+    setOverId(null);
   }
 
   function deleteAllQuestions(): void {
@@ -1156,6 +1203,14 @@ export default function AdminPage() {
                   </button>
                 </div>
 
+                {questions.length > 0 ? (
+                  <p className="hint" style={{ marginBottom: 10 }}>
+                    Drag a question onto another one in the same round to swap the two. The
+                    arrows do the same thing one step at a time. Use Edit to change a
+                    question&rsquo;s round.
+                  </p>
+                ) : null}
+
                 {questions.length === 0 ? (
                   <p className="empty-note">
                     No questions yet.
@@ -1169,7 +1224,7 @@ export default function AdminPage() {
                     {usedRounds.map((r) => {
                       const list = questions.filter((q) => q.round === r);
                       return (
-                        <div key={`round-${r}`}>
+                        <div key={`round-${r}`} className="round-group">
                           <div className="panel-title" style={{ marginTop: 6 }}>
                             <span>Round {r}</span>
                             <span className="muted">
@@ -1183,9 +1238,33 @@ export default function AdminPage() {
                             return (
                               <div
                                 key={q.id}
-                                className={`q-row${editingId === q.id ? ' is-active' : ''}`}
+                                className={
+                                  'q-row' +
+                                  (editingId === q.id ? ' is-active' : '') +
+                                  (dragId === q.id ? ' is-dragging' : '') +
+                                  (overId === q.id ? ' is-swap-target' : '')
+                                }
+                                draggable
+                                onDragStart={(e) => {
+                                  setDragId(q.id);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                  // Firefox refuses to start a drag without payload.
+                                  e.dataTransfer.setData('text/plain', q.id);
+                                }}
+                                onDragEnd={clearDrag}
+                                onDragOver={(e) => onRowDragOver(e, q)}
+                                onDrop={(e) => onRowDrop(e, q)}
                               >
-                                <span className="q-badge">R{q.round}</span>
+                                <div className="q-handle">
+                                  <span
+                                    className="q-grip"
+                                    aria-hidden="true"
+                                    title="Drag onto another question in this round to swap them"
+                                  >
+                                    &#8942;&#8942;
+                                  </span>
+                                  <span className="q-badge">R{q.round}</span>
+                                </div>
 
                                 <div>
                                   <div className="q-text">{q.text}</div>

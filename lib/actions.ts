@@ -593,9 +593,15 @@ export function handleGameKey(
     case 'R':
       actions.revealAll();
       return true;
-    case 'l':
-    case 'L':
-      actions.setPhase('leaderboard');
+    case 'b':
+    case 'B':
+      actions.setPhase('blackout');
+      return true;
+    case 'Escape':
+      // Only ours while the projector is black. Everywhere else Escape belongs
+      // to the browser — swallowing it would trap the operator in fullscreen.
+      if (actions.state?.phase !== 'blackout') return false;
+      actions.setPhase('title');
       return true;
     default:
       return false;

@@ -8,9 +8,9 @@
  * affordance for a mouse-only operator. Everything else is driven from the
  * control panel in the other window and arrives through the shared store.
  *
- * Three things are deliberately client-only because they would otherwise break
- * hydration: the confetti (Math.random), the spotlight shuffle (interval) and
- * every sound (needs a user gesture first).
+ * Two things are deliberately client-only because they would otherwise break
+ * hydration: the spotlight shuffle (interval) and every sound (needs a user
+ * gesture first).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -23,8 +23,6 @@ import {
   boardTotal,
   currentQuestion,
   isSpecialRound,
-  leaderboard,
-  makeId,
   playerById,
   questionsInRound,
   roundLabel,
@@ -49,25 +47,10 @@ function Curtains() {
   );
 }
 
-/** Confetti palette — gold, blue, red, white, green. */
-const CONFETTI_COLORS = ['#ffc72c', '#1e5ae0', '#e11d2e', '#ffffff', '#17a44c'];
-const CONFETTI_COUNT = 60;
-
-/** How many people fit on the projector leaderboard before it stops being readable. */
-const TOP_N = 10;
-
 /** Milliseconds between shuffled names while the wheel is spinning. */
 const SHUFFLE_MS = 80;
 /** Tick the spin sound every Nth shuffle frame so it does not machine-gun. */
 const TICK_EVERY = 5;
-
-type ConfettiPiece = {
-  id: string;
-  left: number;
-  duration: number;
-  delay: number;
-  color: string;
-};
 
 export default function BoardPage() {
   // The projector window runs the SAME actions as the control panel, because a
@@ -84,14 +67,12 @@ export default function BoardPage() {
   const [shuffleName, setShuffleName] = useState('');
   const [locked, setLocked] = useState(false);
   const [flashStrike, setFlashStrike] = useState(false);
-  const [confetti, setConfetti] = useState<ConfettiPiece[]>([]);
   const [cursorHidden, setCursorHidden] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [countdown, setCountdown] = useState(0);
 
   // Values pulled out so effects can depend on primitives, not on the whole
   // state object (which gets a new identity on every single sync message).
-  const phase = state?.phase ?? null;
   const strikes = state?.strikes ?? null;
   const spinning = state?.spotlight.spinning ?? false;
   const spinN = state?.spotlight.n ?? 0;
@@ -219,26 +200,6 @@ export default function BoardPage() {
   }, [spinning]);
 
   /* ---------------------------------------------------------------- */
-  /* Confetti — generated on the client only, or hydration would break */
-  /* ---------------------------------------------------------------- */
-
-  useEffect(() => {
-    if (phase !== 'winner') {
-      setConfetti((prev) => (prev.length === 0 ? prev : []));
-      return;
-    }
-    setConfetti(
-      Array.from({ length: CONFETTI_COUNT }, () => ({
-        id: makeId('cf'),
-        left: Math.random() * 100,
-        duration: 2.6 + Math.random() * 2.6,
-        delay: Math.random() * 4.5,
-        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
-      }))
-    );
-  }, [phase]);
-
-  /* ---------------------------------------------------------------- */
   /* Fullscreen                                                        */
   /* ---------------------------------------------------------------- */
 
@@ -360,10 +321,6 @@ export default function BoardPage() {
 
   const { settings } = state;
   const question = currentQuestion(state);
-  /**
-   * One shape for both modes, so the leaderboard and winner screens do not need
-   * to know whether they are showing people or a team.
-   */
   /** Which round the NEXT ROUND control should jump to, or null on the last one. */
   const boardRounds = activeRounds(state);
   const boardRoundIdx = boardRounds.indexOf(state.currentRound);
@@ -373,22 +330,6 @@ export default function BoardPage() {
       : (boardRounds[0] ?? null);
 
   const soloTeamForBoard = state.mode === 'solo' ? soloTeam(state) : null;
-  const rows: { id: string; name: string; detail: string; score: number }[] =
-    soloTeamForBoard
-      ? [
-          {
-            id: soloTeamForBoard.id,
-            name: soloTeamForBoard.name,
-            detail: soloTeamForBoard.members.join(' · '),
-            score: soloTeamForBoard.score,
-          },
-        ]
-      : leaderboard(state).map((p) => ({
-          id: p.id,
-          name: p.name,
-          detail: p.detail,
-          score: p.score,
-        }));
 
   /**
    * Mid-game NEXT ROUND, for an operator standing at the projector.
@@ -405,10 +346,10 @@ export default function BoardPage() {
         onClick={() => {
           const target = nextRoundNum;
           const label =
-            target !== null ? `move on to Round ${target}` : 'finish and show the leaderboard';
+            target !== null ? `move on to Round ${target}` : 'end the show on a black screen';
           if (!window.confirm(`End Round ${state.currentRound} now and ${label}?`)) return;
           if (target !== null) actions.startRound(target);
-          else actions.setPhase('leaderboard');
+          else actions.setPhase('blackout');
         }}
         style={{
           position: 'fixed',
@@ -419,7 +360,7 @@ export default function BoardPage() {
           transition: 'opacity 0.35s ease',
         }}
       >
-        {nextRoundNum !== null ? `Next round (${nextRoundNum}) →` : 'Finish → leaderboard'}
+        {nextRoundNum !== null ? `Next round (${nextRoundNum}) →` : 'Finish → black screen'}
       </button>
     ) : null;
 
@@ -644,7 +585,6 @@ export default function BoardPage() {
       </div>
     );
   } else if (state.phase === 'roundbreak') {
-    const inThisRound = questionsInRound(state, state.currentRound).length;
     screen = (
       <div className="center-screen">
         <Curtains key={`curtain-round-${state.currentRound}`} />
@@ -653,10 +593,9 @@ export default function BoardPage() {
             {state.announcing ? 'Coming up next' : 'Between rounds'}
           </p>
           <h1 className="mega-title">ROUND {state.currentRound}</h1>
-          <p className="mega-sub">
-            {inThisRound} {inThisRound === 1 ? 'question' : 'questions'}
-            {soloTeamForBoard ? ` · ${soloTeamForBoard.name}` : ''}
-          </p>
+          {/* Just the word. The count and the team name were noise on a screen
+              the hall only looks at for a few seconds. */}
+          <p className="mega-sub">Question</p>
 
           {state.announcing ? (
             <div
@@ -743,10 +682,10 @@ export default function BoardPage() {
             <button
               type="button"
               className="btn btn-gold btn-lg"
-              onClick={() => actions.setPhase('leaderboard')}
+              onClick={() => actions.setPhase('blackout')}
               style={{ marginTop: '1vh' }}
             >
-              SHOW THE LEADERBOARD
+              END THE SHOW
             </button>
           )}
         </div>
@@ -754,129 +693,34 @@ export default function BoardPage() {
     );
   }
 
-  /* ---- leaderboard ------------------------------------------------ */
+  /* ---- blackout: the end of the show ------------------------------ */
 
-  if (state.phase === 'leaderboard') {
-    const shown = rows.slice(0, TOP_N);
-    const hidden = rows.length - shown.length;
-
-    screen = (
-      <div className="center-screen">
-        <div className="center-inner">
-          <p className="kicker">Standings</p>
-          <h2 className="mega-title" style={{ fontSize: 'clamp(34px, 7vw, 96px)' }}>
-            LEADERBOARD
-          </h2>
-
-          {shown.length === 0 ? (
-            <p className="empty-note">
-              Nobody is on the board yet.
-              <br />
-              The first correct answer puts a name up here.
-            </p>
-          ) : (
-            <>
-              <ol className="leader-list">
-                {shown.map((p, i) => (
-                  <li
-                    key={p.id}
-                    className={'leader-row' + (i < 3 ? ` rank-${i + 1}` : '')}
-                  >
-                    <span className="leader-rank">{i + 1}</span>
-                    <span className="leader-name">
-                      {p.name}
-                      {p.detail ? (
-                        <span className="leader-detail">{p.detail}</span>
-                      ) : null}
-                    </span>
-                    <span className="leader-score">{p.score}</span>
-                  </li>
-                ))}
-              </ol>
-              {hidden > 0 ? (
-                <p className="kicker">
-                  + {hidden} more {hidden === 1 ? 'player' : 'players'} scoring
-                </p>
-              ) : null}
-            </>
-          )}
-        </div>
-      </div>
-    );
+  /*
+    Deliberately empty. No standings, no champion, no confetti — the projector
+    just goes black and the hall is done. Escape (either window) brings the
+    title card back.
+  */
+  if (state.phase === 'blackout') {
+    screen = <div className="blackout" />;
   }
 
-  /* ---- winner ----------------------------------------------------- */
-
-  if (state.phase === 'winner') {
-    const champion = rows.length > 0 ? rows[0] : null;
-    const runnersUp = rows.slice(1, 3);
-
-    screen = (
-      <div className="center-screen">
-        {champion ? (
-          <div className="confetti" aria-hidden="true">
-            {confetti.map((c) => (
-              <i
-                key={c.id}
-                style={{
-                  left: `${c.left}%`,
-                  animationDuration: `${c.duration}s`,
-                  animationDelay: `${c.delay}s`,
-                  backgroundColor: c.color,
-                }}
-              />
-            ))}
-          </div>
-        ) : null}
-
-        <div className="center-inner" style={{ position: 'relative', zIndex: 6 }}>
-          {champion ? (
-            <>
-              <p className="kicker">Champion</p>
-              <h1 className="mega-title">{champion.name}</h1>
-              <p className="mega-sub">{champion.score} points</p>
-
-              {runnersUp.length > 0 ? (
-                <ol className="leader-list" style={{ marginTop: '2vh' }}>
-                  {runnersUp.map((p, i) => (
-                    <li key={p.id} className={`leader-row rank-${i + 2}`}>
-                      <span className="leader-rank">{i + 2}</span>
-                      <span className="leader-name">
-                        {p.name}
-                        {p.detail ? (
-                          <span className="leader-detail">{p.detail}</span>
-                        ) : null}
-                      </span>
-                      <span className="leader-score">{p.score}</span>
-                    </li>
-                  ))}
-                </ol>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <p className="kicker">Champion</p>
-              <h1 className="mega-title">No scores yet</h1>
-              <p className="mega-sub">Nobody made it onto the board</p>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  }
+  // Black means black: the corner controls and the strike flash would each put
+  // light back on the projector, so they sit this phase out. F still toggles
+  // fullscreen and Escape still leaves, both from the keyboard.
+  const blacked = state.phase === 'blackout';
 
   return (
-    <main style={{ cursor: cursorHidden ? 'none' : 'auto' }}>
+    <main style={{ cursor: blacked || cursorHidden ? 'none' : 'auto' }}>
       {screen}
 
-      {flashStrike ? (
+      {flashStrike && !blacked ? (
         <div className="strike-flash" aria-hidden="true">
           <span>X</span>
         </div>
       ) : null}
 
-      {nextRoundBtn}
-      {fullscreenBtn}
+      {blacked ? null : nextRoundBtn}
+      {blacked ? null : fullscreenBtn}
     </main>
   );
 }

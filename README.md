@@ -8,7 +8,7 @@ A survey board game for college events, in the style of Family Feud.
   - **Solo** — one team (Team A) whose members you type in; one score for the team
 - **One guess per person**, then spin again
 - A round ends **two ways** — all 8 answers found, or **three strikes**. Either way the projector shows *Thank you for playing*, and the control panel offers a one-click **Next round**
-- **Leaderboard** plus the running board total
+- **Running board total**, and a **black screen** to end the show on
 - **The tech team owns all the content** — nothing is pre-written
 
 ---
@@ -56,7 +56,8 @@ Open <http://localhost:3000>.
    - **All 8 answers found** — applause, the full board stays up for ~3 seconds, then *Thank you for playing*
    - **Three strikes** — buzzer, then *Thank you for playing*
 7. On the control panel, hit the big **NEXT ROUND** button. Strikes, the board and the played-list all reset automatically.
-8. After the last round, **Show leaderboard**, then **Crown winner** for confetti and a fanfare.
+8. After the last round, hit **Black screen**. The projector goes to plain black and stays
+   there until somebody presses `Esc` on either window.
 
 > Ended the round by mistake? **Back to the question** puts you straight back where you were and clears the strikes. Nothing is lost.
 
@@ -72,7 +73,8 @@ These work in **both** the Control and Board windows — whichever one you last 
 | `Space` | Spin for a random person |
 | `←` `→` | Previous / next question |
 | `R` | Reveal all answers |
-| `L` | Jump to the leaderboard |
+| `B` | Black out the projector |
+| `Esc` | Leave the black screen |
 | `F` | Fullscreen (Board window only) |
 
 Shortcuts are ignored while you are typing in a text box.
@@ -87,6 +89,8 @@ Three ways, all on `/admin`. Use whichever is fastest for you.
 
 ### 1. Type them in
 Use the form. Question text, round, then 8 answers with points. Answers are automatically sorted highest-points-first when you save, the way a real survey board reads.
+
+Once they are in the list, **drag a question onto another one in the same round** to swap the two. The ↑ / ↓ buttons do the same thing one step at a time. A question only changes round through **Edit**, never by being dragged.
 
 ### 2. Paste a block
 
@@ -168,5 +172,5 @@ Deploying is optional. The game runs perfectly from `npm run dev` on the laptop,
 ## Notes
 
 - No external fonts, images, or API calls. Once the page loads, it works fully offline.
-- All sounds (ding, buzzer, applause, fanfare) are generated in the browser with the Web Audio API — no audio files, no copyright issues.
+- All sounds (ding, buzzer, applause) are generated in the browser with the Web Audio API — no audio files, no copyright issues.
 - Built with Next.js and plain CSS. No UI framework, no state library, three dependencies total.

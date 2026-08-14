@@ -880,104 +880,19 @@ h3 {
 }
 
 /* ==========================================================================
-   Leaderboard
+   Blackout — the end of the show
    ========================================================================== */
 
-.leader-list {
-  width: 100%;
-  max-width: 1400px;
-  display: flex;
-  flex-direction: column;
-  gap: clamp(6px, 1vh, 12px);
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-
-.leader-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: clamp(12px, 1.6vw, 24px);
-  padding: clamp(9px, 1.4vh, 16px) clamp(14px, 1.8vw, 26px);
-  border-radius: var(--radius);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  text-align: left;
-}
-
-.leader-row.rank-1 {
-  background: linear-gradient(180deg, var(--gold), var(--gold-dark));
-  color: var(--ink);
-  border-color: #fff1c2;
-  box-shadow: 0 0 42px var(--gold-glow);
-}
-.leader-row.rank-2 {
-  background: linear-gradient(180deg, #dfe6f2, #9fb0c9);
-  color: var(--ink);
-  border-color: #fff;
-}
-.leader-row.rank-3 {
-  background: linear-gradient(180deg, #e0a172, #a86a3c);
-  color: var(--ink);
-  border-color: #ffd9b8;
-}
-
-.leader-rank {
-  font-family: var(--display);
-  font-size: clamp(26px, 2.2vw, 52px);
-  min-width: 1.6em;
-}
-
-.leader-name {
-  font-family: var(--display);
-  font-size: clamp(28px, 2.2vw, 52px);
-  line-height: 1.1;
-}
-
-.leader-detail {
-  display: block;
-  font-family: var(--body);
-  font-size: clamp(16px, 1.1vw, 24px);
-  font-weight: 700;
-  opacity: 0.7;
-  letter-spacing: 0.08em;
-  margin-top: 2px;
-}
-
-.leader-score {
-  font-family: var(--display);
-  font-size: clamp(28px, 2.3vw, 54px);
-}
-
-/* ==========================================================================
-   Confetti (winner screen)
-   ========================================================================== */
-
-.confetti {
+/*
+   Plain black, over everything, with nothing on it. It sits above the corner
+   controls z-index so a stray repaint can never put light back on the
+   projector.
+*/
+.blackout {
   position: fixed;
   inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 5;
-}
-
-.confetti i {
-  position: absolute;
-  top: -12vh;
-  width: 11px;
-  height: 18px;
-  opacity: 0.9;
-  animation: fall linear infinite;
-}
-
-@keyframes fall {
-  0% {
-    transform: translateY(-12vh) rotate(0deg);
-  }
-  100% {
-    transform: translateY(115vh) rotate(760deg);
-  }
+  z-index: 100;
+  background: #000;
 }
 
 /* ==========================================================================
@@ -1225,6 +1140,44 @@ h3 {
 .q-row.is-active {
   border-color: var(--gold);
   background: rgba(255, 199, 44, 0.12);
+}
+
+/* --- dragging questions into order ---------------------------------- */
+
+/*
+   The grip and the round badge share the first grid cell, so adding a drag
+   affordance does not change .q-row's three-column shape — the audience list
+   reuses the same class and must keep laying out exactly as before.
+*/
+.q-handle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.q-grip {
+  font-size: 14px;
+  line-height: 1;
+  letter-spacing: -2px;
+  color: var(--slate);
+  cursor: grab;
+  user-select: none;
+}
+
+.q-row[draggable='true'] {
+  cursor: grab;
+}
+
+.q-row.is-dragging {
+  opacity: 0.4;
+  cursor: grabbing;
+}
+
+/* The row the dragged question would trade places with. Inset, so nothing on
+   the list shifts as the pointer passes over it. */
+.q-row.is-swap-target {
+  border-color: var(--gold);
+  box-shadow: inset 0 0 0 2px var(--gold);
 }
 
 .q-badge {
