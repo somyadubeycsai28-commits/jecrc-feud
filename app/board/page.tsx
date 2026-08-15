@@ -349,7 +349,7 @@ export default function BoardPage() {
             target !== null ? `move on to Round ${target}` : 'end the show on a black screen';
           if (!window.confirm(`End Round ${state.currentRound} now and ${label}?`)) return;
           if (target !== null) actions.startRound(target);
-          else actions.setPhase('blackout');
+          else actions.endShow();
         }}
         style={{
           position: 'fixed',
@@ -361,6 +361,52 @@ export default function BoardPage() {
         }}
       >
         {nextRoundNum !== null ? `Next round (${nextRoundNum}) →` : 'Finish → black screen'}
+      </button>
+    ) : null;
+
+  /**
+   * The escape hatch on the round-opening screen.
+   *
+   * That screen runs itself — the countdown hands over to the board on its own —
+   * so an operator standing at the projector who needs to stop the show right
+   * there had nothing to click, only the B shortcut.
+   *
+   * Top right, not bottom right: the fullscreen affordance already owns the
+   * bottom-right corner in every phase, and stacking two ghost buttons there
+   * invites the wrong one being hit in a dark hall.
+   *
+   * Unlike the other corner controls this one never fades to nothing. The
+   * round-opening screen lasts 10s (ROUND_ANNOUNCE_MS) and the cursor hides
+   * after 3s of stillness — an operator watching the countdown would have been
+   * looking at an invisible button for the other 7s, which is exactly when they
+   * need it. It dims out of the way instead of disappearing. Confirms first,
+   * because the hall watches it happen.
+   */
+  const escapeBtn =
+    state.phase === 'roundbreak' ? (
+      <button
+        type="button"
+        className="btn btn-ghost btn-sm"
+        onClick={() => {
+          if (
+            !window.confirm(
+              'Stop here and black out the projector?\n\nPress Escape on either window to bring it back.'
+            )
+          ) {
+            return;
+          }
+          actions.endShow();
+        }}
+        style={{
+          position: 'fixed',
+          right: 14,
+          top: 14,
+          zIndex: 50,
+          opacity: cursorHidden ? 0.55 : 1,
+          transition: 'opacity 0.35s ease',
+        }}
+      >
+        Escape &rarr; black screen
       </button>
     ) : null;
 
@@ -668,26 +714,60 @@ export default function BoardPage() {
             <p className="mega-sub">Round {state.currentRound} complete</p>
           )}
 
-          {/* Drive the game onward from this window too, not only from control. */}
-          {nextRoundNum !== null ? (
-            <button
-              type="button"
-              className="btn btn-gold btn-lg"
-              onClick={() => actions.startRound(nextRoundNum)}
-              style={{ marginTop: '1vh' }}
-            >
-              NEXT ROUND &rarr; Round {nextRoundNum}
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-gold btn-lg"
-              onClick={() => actions.setPhase('blackout')}
-              style={{ marginTop: '1vh' }}
-            >
-              END THE SHOW
-            </button>
-          )}
+          {/*
+            Drive the game onward from this window too, not only from control.
+
+            Two ways out, because the round ending is not the same decision as
+            the show ending: carry on to the next round, or stop here. On the
+            last round there is nothing to carry on to, so the exit is the only
+            button and it takes the primary styling.
+          */}
+          <div
+            style={{
+              marginTop: '1vh',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 'clamp(10px, 1.6vw, 22px)',
+              flexWrap: 'wrap',
+            }}
+          >
+            {nextRoundNum !== null ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-lg"
+                  onClick={() => actions.startRound(nextRoundNum)}
+                >
+                  NEXT ROUND &rarr; Round {nextRoundNum}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        'End the show here and black out the projector?\n\nPress Escape on either window to bring it back.'
+                      )
+                    ) {
+                      return;
+                    }
+                    actions.endShow();
+                  }}
+                >
+                  Exit
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-gold btn-lg"
+                onClick={() => actions.endShow()}
+              >
+                END THE SHOW
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -720,6 +800,7 @@ export default function BoardPage() {
       ) : null}
 
       {blacked ? null : nextRoundBtn}
+      {blacked ? null : escapeBtn}
       {blacked ? null : fullscreenBtn}
     </main>
   );

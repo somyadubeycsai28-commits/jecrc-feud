@@ -76,6 +76,7 @@ export default function ControlPage() {
     startRound,
     beginRoundNow,
     holdRound,
+    endShow,
   } = actions;
 
   /** Raw text of a score box while it is being typed, so backspace works. */
@@ -174,7 +175,7 @@ export default function ControlPage() {
       'Black out the projector and end the show?\n\nPress Escape on either window to bring it back.'
     );
     if (!ok) return;
-    setPhase('blackout');
+    endShow();
   }
 
   /* ---------------------------------------------------------------- */
@@ -401,6 +402,11 @@ export default function ControlPage() {
             >
               Hold on this screen
             </button>
+            {/* The same escape the projector offers, for the operator who is
+                sitting here rather than standing at the screen. */}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={goBlack}>
+              Escape &rarr; black screen
+            </button>
           </div>
         </div>
       )}
@@ -424,13 +430,20 @@ export default function ControlPage() {
           {/* The one action the operator wants 90% of the time. */}
           <div className="row" style={{ marginBottom: 12 }}>
             {nextRoundNum !== null ? (
-              <button
-                type="button"
-                className="btn btn-gold btn-lg"
-                onClick={() => startRound(nextRoundNum)}
-              >
-                NEXT ROUND &rarr; {roundLabel(state, nextRoundNum)}
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-lg"
+                  onClick={() => startRound(nextRoundNum)}
+                >
+                  NEXT ROUND &rarr; {roundLabel(state, nextRoundNum)}
+                </button>
+                {/* Stopping early is a real outcome, not only running out of
+                    rounds — the projector offers the same exit here. */}
+                <button type="button" className="btn btn-ghost" onClick={goBlack}>
+                  Exit
+                </button>
+              </>
             ) : (
               <button
                 type="button"

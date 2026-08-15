@@ -487,6 +487,26 @@ export function useGameActions() {
     });
   }, [update]);
 
+  /**
+   * The way out, from any phase: the projector goes black and stays there.
+   *
+   * It clears `announcing` as well as the phase because the round-opening
+   * countdown is a timer inside whichever window started the round. The other
+   * window cannot reach that timer, but it can flip the shared flag the timer
+   * checks before it fires — so blacking out from the projector really does
+   * stop a countdown that the control panel is running, and vice versa.
+   */
+  const endShow = useCallback(() => {
+    if (announceTimerRef.current) {
+      clearTimeout(announceTimerRef.current);
+      announceTimerRef.current = null;
+    }
+    update((d) => {
+      d.announcing = false;
+      d.phase = 'blackout';
+    });
+  }, [update]);
+
   const stepRound = useCallback(
     (dir: 1 | -1) => {
       if (!state) return;
@@ -536,6 +556,7 @@ export function useGameActions() {
     startRound,
     beginRoundNow,
     holdRound,
+    endShow,
   };
 }
 
@@ -595,7 +616,7 @@ export function handleGameKey(
       return true;
     case 'b':
     case 'B':
-      actions.setPhase('blackout');
+      actions.endShow();
       return true;
     case 'Escape':
       // Only ours while the projector is black. Everywhere else Escape belongs
