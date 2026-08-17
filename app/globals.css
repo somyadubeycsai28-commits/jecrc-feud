@@ -878,6 +878,19 @@ h3 {
   text-wrap: balance;
 }
 
+/*
+   The thank-you screen carries one line more when the special round ends — the
+   punchline AND the sign-off under it — and .center-screen is a fixed viewport
+   height with overflow hidden. A long ending line wrapping onto a third row
+   pushed the NEXT ROUND / EXIT buttons off the bottom edge, where they were
+   clipped rather than scrolled to: the operator saw the punchline land and no
+   way forward. Sized down here, and only here; the round-opening entrance still
+   gets the full-size treatment.
+*/
+.center-inner .punchline {
+  font-size: clamp(26px, min(5.6vw, 9vh), 100px);
+}
+
 @keyframes punchline-in {
   0% {
     opacity: 0;

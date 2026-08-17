@@ -28,6 +28,7 @@ import {
   boardTotal,
   isBoardComplete,
   makeTeam,
+  nextRoundAfter,
   playerById,
   questionsInRound,
   roundLabel,
@@ -168,13 +169,20 @@ export default function ControlPage() {
    * Confirmed rather than instant, because the hall sees it the moment it is
    * clicked and hitting it mid-round would kill a live board. Escape on either
    * window brings the title card back, so it is recoverable either way.
+   *
+   * `quiet` drops the dialog for the exits offered between rounds — on the
+   * round-opening screen and on the thank-you screen. Nothing is live at either
+   * moment, so there is nothing to lose and nothing worth interrupting the
+   * operator for; the confirm only survives where a running board would die.
    */
-  function goBlack(): void {
+  function goBlack(opts: { quiet?: boolean } = {}): void {
     if (!state || state.phase === 'blackout') return;
-    const ok = window.confirm(
-      'Black out the projector and end the show?\n\nPress Escape on either window to bring it back.'
-    );
-    if (!ok) return;
+    if (!opts.quiet) {
+      const ok = window.confirm(
+        'Black out the projector and end the show?\n\nPress Escape on either window to bring it back.'
+      );
+      if (!ok) return;
+    }
     endShow();
   }
 
@@ -333,9 +341,8 @@ export default function ControlPage() {
   const rounds = activeRounds(state);
   const roundQuestions = questionsInRound(state, state.currentRound);
   const posIdx = roundQuestions.findIndex((x) => x.id === state.currentQuestionId);
-  const roundIdx = rounds.indexOf(state.currentRound);
   /** The round after this one, or null when this is the last with questions. */
-  const nextRoundNum = roundIdx >= 0 ? (rounds[roundIdx + 1] ?? null) : (rounds[0] ?? null);
+  const nextRoundNum = nextRoundAfter(state, state.currentRound);
   const total = boardTotal(state);
   const spot = playerById(state, state.spotlight.playerId);
   const complete = isBoardComplete(q);
@@ -404,7 +411,11 @@ export default function ControlPage() {
             </button>
             {/* The same escape the projector offers, for the operator who is
                 sitting here rather than standing at the screen. */}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={goBlack}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => goBlack({ quiet: true })}
+            >
               Escape &rarr; black screen
             </button>
           </div>
@@ -440,7 +451,11 @@ export default function ControlPage() {
                 </button>
                 {/* Stopping early is a real outcome, not only running out of
                     rounds — the projector offers the same exit here. */}
-                <button type="button" className="btn btn-ghost" onClick={goBlack}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => goBlack({ quiet: true })}
+                >
                   Exit
                 </button>
               </>
@@ -448,7 +463,7 @@ export default function ControlPage() {
               <button
                 type="button"
                 className="btn btn-gold btn-lg"
-                onClick={goBlack}
+                onClick={() => goBlack({ quiet: true })}
               >
                 THAT WAS THE LAST ROUND &rarr; Black screen
               </button>
@@ -456,7 +471,9 @@ export default function ControlPage() {
           </div>
 
           <p className="hint" style={{ marginBottom: 12 }}>
-            Or jump to any round, or go back into the question that just ended.
+            {nextRoundNum === null
+              ? `No round above ${roundLabel(state, state.currentRound)} has any questions in it, so there is no NEXT ROUND to offer — add questions to a later round in Admin if the show is meant to carry on. Any round can still be started by hand:`
+              : 'Or jump to any round, or go back into the question that just ended.'}
           </p>
 
           <div className="row">
@@ -487,7 +504,11 @@ export default function ControlPage() {
                 ? 'Back to the question (clears strikes)'
                 : 'Back to the board'}
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={goBlack}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => goBlack({ quiet: true })}
+            >
               Black screen
             </button>
           </div>
@@ -1052,7 +1073,7 @@ export default function ControlPage() {
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => stepRound(-1)}
-                disabled={rounds.length === 0 || roundIdx === 0}
+                disabled={rounds.length === 0 || rounds[0] >= state.currentRound}
               >
                 &larr; Previous round
               </button>
@@ -1060,9 +1081,7 @@ export default function ControlPage() {
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => stepRound(1)}
-                disabled={
-                  rounds.length === 0 || (roundIdx !== -1 && roundIdx >= rounds.length - 1)
-                }
+                disabled={nextRoundNum === null}
               >
                 Next round &rarr;
               </button>
@@ -1078,7 +1097,11 @@ export default function ControlPage() {
                   Leave the black screen (Esc)
                 </button>
               ) : (
-                <button type="button" className="btn btn-gold btn-sm" onClick={goBlack}>
+                <button
+                  type="button"
+                  className="btn btn-gold btn-sm"
+                  onClick={() => goBlack()}
+                >
                   Black screen &mdash; end the show
                 </button>
               )}

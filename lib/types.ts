@@ -385,3 +385,18 @@ export function activeRounds(state: GameState): number[] {
   const set = new Set(state.questions.map((q) => q.round));
   return [...set].sort((a, b) => a - b);
 }
+
+/**
+ * The next round with questions in it after `round`, or null when there is
+ * none — which is what every NEXT ROUND control is asking.
+ *
+ * "The first active round numbered above this one", not "one place further
+ * along the list". The two only agree while the current round is itself in the
+ * list, and it is not always: a round whose last question was deleted, or one
+ * opened by number from the flow panel, is absent from it. Index arithmetic
+ * there fell through to the first round, so the thank-you screen offered to go
+ * "next" to Round 1 in the middle of the show.
+ */
+export function nextRoundAfter(state: GameState, round: number): number | null {
+  return activeRounds(state).find((r) => r > round) ?? null;
+}

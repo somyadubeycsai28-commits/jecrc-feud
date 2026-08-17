@@ -512,11 +512,13 @@ export function useGameActions() {
       if (!state) return;
       const rounds = activeRounds(state);
       if (rounds.length === 0) return;
-      const idx = rounds.indexOf(state.currentRound);
+      // By round number rather than by list position, so this agrees with the
+      // NEXT ROUND controls even when the current round has no questions of its
+      // own and is therefore absent from the list.
       const target =
-        idx === -1
-          ? rounds[0]
-          : rounds[Math.min(rounds.length - 1, Math.max(0, idx + dir))];
+        dir === 1
+          ? (rounds.find((r) => r > state.currentRound) ?? rounds[rounds.length - 1])
+          : ([...rounds].reverse().find((r) => r < state.currentRound) ?? rounds[0]);
       // Goes through startRound so every route into a round — the Flow panel,
       // the thank-you screen, the board's corner button — opens the same way.
       startRound(target);

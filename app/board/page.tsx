@@ -19,10 +19,10 @@ import { isAudioUnlocked, playSound, unlockAudio } from '@/lib/sound';
 import {
   ANSWERS_PER_QUESTION,
   MAX_STRIKES,
-  activeRounds,
   boardTotal,
   currentQuestion,
   isSpecialRound,
+  nextRoundAfter,
   playerById,
   questionsInRound,
   roundLabel,
@@ -322,12 +322,7 @@ export default function BoardPage() {
   const { settings } = state;
   const question = currentQuestion(state);
   /** Which round the NEXT ROUND control should jump to, or null on the last one. */
-  const boardRounds = activeRounds(state);
-  const boardRoundIdx = boardRounds.indexOf(state.currentRound);
-  const nextRoundNum =
-    boardRoundIdx >= 0
-      ? (boardRounds[boardRoundIdx + 1] ?? null)
-      : (boardRounds[0] ?? null);
+  const nextRoundNum = nextRoundAfter(state, state.currentRound);
 
   const soloTeamForBoard = state.mode === 'solo' ? soloTeam(state) : null;
 
@@ -379,24 +374,19 @@ export default function BoardPage() {
    * round-opening screen lasts 10s (ROUND_ANNOUNCE_MS) and the cursor hides
    * after 3s of stillness — an operator watching the countdown would have been
    * looking at an invisible button for the other 7s, which is exactly when they
-   * need it. It dims out of the way instead of disappearing. Confirms first,
-   * because the hall watches it happen.
+   * need it. It dims out of the way instead of disappearing.
+   *
+   * No confirmation. This is the projector: a browser dialog here is a grey box
+   * on a 20-foot screen in front of the whole hall, and it lands while the
+   * round is being announced. Nothing is lost either — the round has not been
+   * played yet, and Escape on either window brings the show straight back.
    */
   const escapeBtn =
     state.phase === 'roundbreak' ? (
       <button
         type="button"
         className="btn btn-ghost btn-sm"
-        onClick={() => {
-          if (
-            !window.confirm(
-              'Stop here and black out the projector?\n\nPress Escape on either window to bring it back.'
-            )
-          ) {
-            return;
-          }
-          actions.endShow();
-        }}
+        onClick={() => actions.endShow()}
         style={{
           position: 'fixed',
           right: 14,
@@ -721,6 +711,11 @@ export default function BoardPage() {
             the show ending: carry on to the next round, or stop here. On the
             last round there is nothing to carry on to, so the exit is the only
             button and it takes the primary styling.
+
+            Neither confirms. The round is already over — the hall is looking at
+            THANK YOU FOR PLAYING, nothing is live, and a browser dialog thrown
+            up on the projector to ask "are you sure?" is worse than either
+            outcome it is guarding. Escape brings the show back regardless.
           */}
           <div
             style={{
@@ -739,21 +734,12 @@ export default function BoardPage() {
                   className="btn btn-gold btn-lg"
                   onClick={() => actions.startRound(nextRoundNum)}
                 >
-                  NEXT ROUND &rarr; Round {nextRoundNum}
+                  NEXT ROUND &rarr; {roundLabel(state, nextRoundNum)}
                 </button>
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        'End the show here and black out the projector?\n\nPress Escape on either window to bring it back.'
-                      )
-                    ) {
-                      return;
-                    }
-                    actions.endShow();
-                  }}
+                  onClick={() => actions.endShow()}
                 >
                   Exit
                 </button>
